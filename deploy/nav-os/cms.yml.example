@@ -1,0 +1,50 @@
+# Copy-ready nav-os service pair for one tenant. Nothing in nav-os is changed here.
+#
+# nav-os follow-ups (a separate nav-os unit, not done in this repo):
+# - add role and db cms_<tenant> to infra/compose/postgres/init/01-provision.sh
+# - add the secret names to infra/env-refs/secrets.md and to Infisical
+# - add CMS_<TENANT>_TAG to /opt/steering/state/versions.env
+# - optionally add a MinIO bucket, policy and public media route
+#
+# Replace <tenant> and <cms-host> before use.
+
+services:
+  cms-<tenant>-migrate:
+    image: ghcr.io/steering-agency/steering-cms-migrate:${CMS_<TENANT>_TAG:?set CMS_<TENANT>_TAG in /opt/steering/state/versions.env}
+    restart: "no"
+    mem_limit: 512m
+    networks:
+      - internal
+    environment:
+      NODE_ENV: production
+      DATABASE_URI: postgres://cms_<tenant>:${POSTGRES_CMS_<TENANT>_PASSWORD:?}@postgres:5432/cms_<tenant>
+      PAYLOAD_SECRET: ${CMS_<TENANT>_PAYLOAD_SECRET:?}
+      CMS_PUBLIC_URL: https://<cms-host>
+      CMS_INSTANCE_ID: <tenant>
+
+  cms-<tenant>:
+    image: ghcr.io/steering-agency/steering-cms:${CMS_<TENANT>_TAG:?set CMS_<TENANT>_TAG in /opt/steering/state/versions.env}
+    restart: unless-stopped
+    mem_limit: 768m
+    networks:
+      - internal
+      - edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.cms-<tenant>.rule: Host(`<cms-host>`)
+      traefik.http.routers.cms-<tenant>.entrypoints: websecure
+      traefik.http.routers.cms-<tenant>.tls.certresolver: le
+      traefik.http.services.cms-<tenant>.loadbalancer.server.port: "3000"
+    environment:
+      NODE_ENV: production
+      DATABASE_URI: postgres://cms_<tenant>:${POSTGRES_CMS_<TENANT>_PASSWORD:?}@postgres:5432/cms_<tenant>
+      PAYLOAD_SECRET: ${CMS_<TENANT>_PAYLOAD_SECRET:?}
+      CMS_PUBLIC_URL: https://<cms-host>
+      CMS_INSTANCE_ID: <tenant>
+      CMS_JOBS_AUTORUN: "true"

@@ -1,0 +1,106 @@
+import "dotenv/config";
+import { z } from "zod";
+import { EXTENSION_KEYS } from "@/collections/extensions/keys";
+
+const csv = z
+  .string()
+  .optional()
+  .transform((v) =>
+    (v ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+
+const bool = (fallback: boolean) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => {
+      if (v === undefined || v === "") return fallback;
+      return ["1", "true", "yes", "on"].includes(v.toLowerCase());
+    });
+
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim() !== "" ? v.trim() : undefined));
+
+const optionalUrl = optionalString.refine(
+  (v) =>
+    v === undefined || /^https?:\/\/[^/]+.*[^/]$|^https?:\/\/[^/]+$/.test(v),
+  "must be an http(s) URL without a trailing slash",
+);
+
+const schema = z
+  .object({
+    NODE_ENV: z
+      .enum(["development", "test", "production"])
+      .default("development"),
+    PAYLOAD_SECRET: z.string().min(32, "must be at least 32 characters"),
+    DATABASE_URI: z
+      .string()
+      .regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL"),
+    CMS_PUBLIC_URL: z.string().url(),
+    CMS_INSTANCE_ID: z
+      .string()
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "must be a lowercase slug"),
+    CMS_EXTENSIONS: csv,
+    CMS_CORS_ORIGINS: csv,
+    CMS_JOBS_AUTORUN: bool(true),
+    MEDIA_STORAGE_ENDPOINT: optionalString,
+    MEDIA_STORAGE_REGION: z.string().default("us-east-1"),
+    MEDIA_STORAGE_BUCKET: optionalString,
+    MEDIA_STORAGE_ACCESS_KEY_ID: optionalString,
+    MEDIA_STORAGE_SECRET_ACCESS_KEY: optionalString,
+    MEDIA_STORAGE_FORCE_PATH_STYLE: bool(false),
+    MEDIA_STORAGE_PREFIX: optionalString,
+    MEDIA_PUBLIC_BASE_URL: optionalUrl,
+    PREVIEW_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(600),
+    WEBHOOK_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+  })
+  .superRefine((value, ctx) => {
+    if (value.MEDIA_STORAGE_BUCKET) {
+      for (const key of [
+        "MEDIA_STORAGE_ACCESS_KEY_ID",
+        "MEDIA_STORAGE_SECRET_ACCESS_KEY",
+      ] as const) {
+        if (!value[key]) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: "required when MEDIA_STORAGE_BUCKET is set",
+          });
+        }
+      }
+    }
+    for (const key of value.CMS_EXTENSIONS) {
+      if (!(EXTENSION_KEYS as readonly string[]).includes(key)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["CMS_EXTENSIONS"],
+          message: `unknown extension "${key}" (known: ${EXTENSION_KEYS.join(", ")})`,
+        });
+      }
+    }
+  });
+
+export type Env = z.infer<typeof schema> & { instancePrefix: string };
+
+export function parseEnv(source: Record<string, string | undefined>): Env {
+  const result = schema.safeParse(source);
+  if (!result.success) {
+    const lines = result.error.issues.map(
+      (issue) => `  - ${issue.path.join(".") || "(root)"}: ${issue.message}`,
+    );
+    throw new Error(`Invalid environment configuration:\n${lines.join("\n")}`);
+  }
+  const data = result.data;
+  return {
+    ...data,
+    instancePrefix: data.MEDIA_STORAGE_PREFIX ?? data.CMS_INSTANCE_ID,
+  };
+}
+
+/** The only place that reads process.env. */
+export const env: Env = parseEnv(process.env);

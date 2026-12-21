@@ -1,0 +1,154 @@
+import { postgresAdapter } from "@payloadcms/db-postgres";
+import { multiTenantPlugin } from "@payloadcms/plugin-multi-tenant";
+import { lexicalEditor } from "@payloadcms/richtext-lexical";
+import { s3Storage } from "@payloadcms/storage-s3";
+import { en } from "@payloadcms/translations/languages/en";
+import { fa } from "@payloadcms/translations/languages/fa";
+import path from "path";
+import { buildConfig } from "payload";
+import { fileURLToPath } from "url";
+import sharp from "sharp";
+
+import { isSuperAdmin, type AccessUser } from "./access/roles";
+import { ApiTokens } from "./collections/core/ApiTokens";
+import { Media } from "./collections/core/Media";
+import { Pages } from "./collections/core/Pages";
+import { Posts } from "./collections/core/Posts";
+import { Redirects } from "./collections/core/Redirects";
+import { Sites } from "./collections/core/Sites";
+import { Users } from "./collections/core/Users";
+import { buildExtensionCollections } from "./collections/extensions";
+import { healthz } from "./endpoints/healthz";
+import { previewContent } from "./endpoints/previewContent";
+import { env } from "./env";
+import { Footer } from "./globals/Footer";
+import { Navigation } from "./globals/Navigation";
+import { SiteSettings } from "./globals/SiteSettings";
+import { revalidateSiteTask } from "./jobs/revalidateSite.task";
+
+const filename = fileURLToPath(import.meta.url);
+const dirname = path.dirname(filename);
+
+const superAdminOnly = ({ req }: { req: { user?: unknown } }) =>
+  isSuperAdmin(req.user as AccessUser);
+
+const storageEnabled = Boolean(env.MEDIA_STORAGE_BUCKET);
+
+export default buildConfig({
+  secret: env.PAYLOAD_SECRET,
+  serverURL: env.CMS_PUBLIC_URL,
+  admin: {
+    user: "users",
+    importMap: {
+      baseDir: path.resolve(dirname),
+    },
+  },
+  cors: env.CMS_CORS_ORIGINS,
+  csrf: [env.CMS_PUBLIC_URL, ...env.CMS_CORS_ORIGINS],
+  graphQL: { disable: true },
+  db: postgresAdapter({
+    pool: { connectionString: env.DATABASE_URI },
+    push: false,
+    migrationDir: path.resolve(dirname, "migrations"),
+    localesSuffix: "_localized",
+  }),
+  editor: lexicalEditor(),
+  sharp,
+  typescript: {
+    outputFile: path.resolve(dirname, "payload-types.ts"),
+  },
+  localization: {
+    locales: [
+      { code: "fa", label: "فارسی", rtl: true },
+      { code: "en", label: "English" },
+    ],
+    defaultLocale: "fa",
+    fallback: true,
+  },
+  i18n: {
+    supportedLanguages: { fa, en },
+    fallbackLanguage: "en",
+  },
+  collections: [
+    Sites,
+    Users,
+    ApiTokens,
+    Media,
+    Pages,
+    Posts,
+    Redirects,
+    SiteSettings,
+    Navigation,
+    Footer,
+    ...buildExtensionCollections(env.CMS_EXTENSIONS),
+  ],
+  endpoints: [healthz, previewContent],
+  jobs: {
+    tasks: [revalidateSiteTask],
+    autoRun: [{ cron: "*/5 * * * * *", queue: "default", limit: 20 }],
+    shouldAutoRun: () => env.CMS_JOBS_AUTORUN,
+    deleteJobOnComplete: false,
+    access: {
+      run: superAdminOnly,
+      queue: superAdminOnly,
+      cancel: superAdminOnly,
+    },
+    jobsCollectionOverrides: ({ defaultJobsCollection }) => ({
+      ...defaultJobsCollection,
+      access: {
+        read: superAdminOnly,
+        create: () => false,
+        update: () => false,
+        delete: () => false,
+      },
+    }),
+  },
+  plugins: [
+    multiTenantPlugin({
+      tenantsSlug: "sites",
+      tenantField: { name: "site" },
+      tenantsArrayField: {
+        arrayFieldName: "sites",
+        arrayTenantFieldName: "site",
+        includeDefaultField: false,
+      },
+      userHasAccessToAllTenants: (user) => isSuperAdmin(user as AccessUser),
+      collections: {
+        pages: {},
+        posts: {},
+        media: {},
+        redirects: {},
+        projects: {},
+        "site-settings": { isGlobal: true },
+        navigation: { isGlobal: true },
+        footer: { isGlobal: true },
+      },
+    }),
+    s3Storage({
+      enabled: storageEnabled,
+      alwaysInsertFields: true,
+      bucket: env.MEDIA_STORAGE_BUCKET ?? "unused",
+      config: {
+        endpoint: env.MEDIA_STORAGE_ENDPOINT,
+        region: env.MEDIA_STORAGE_REGION,
+        forcePathStyle: env.MEDIA_STORAGE_FORCE_PATH_STYLE,
+        credentials: {
+          accessKeyId: env.MEDIA_STORAGE_ACCESS_KEY_ID ?? "",
+          secretAccessKey: env.MEDIA_STORAGE_SECRET_ACCESS_KEY ?? "",
+        },
+      },
+      collections: {
+        media: {
+          prefix: env.instancePrefix,
+          ...(env.MEDIA_PUBLIC_BASE_URL
+            ? {
+                disablePayloadAccessControl: true as const,
+                generateFileURL: ({ filename, prefix }) =>
+                  `${env.MEDIA_PUBLIC_BASE_URL}/${prefix ?? ""}/${filename}`,
+              }
+            : {}),
+        },
+      },
+    }),
+  ],
+});

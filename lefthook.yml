@@ -1,0 +1,11 @@
+pre-commit:
+  parallel: true
+  commands:
+    prettier:
+      glob: "*.{js,mjs,cjs,ts,tsx,jsx,json,jsonc,yml,yaml,md,css,scss,html}"
+      run: pnpm exec prettier --check {staged_files}
+    eslint:
+      glob: "*.{js,mjs,cjs,ts,tsx,jsx}"
+      run: pnpm exec eslint {staged_files}
+    gitleaks:
+      run: gitleaks git --staged --redact --verbose --no-banner

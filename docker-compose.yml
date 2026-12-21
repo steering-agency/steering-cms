@@ -1,0 +1,134 @@
+name: steering-cms
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      POSTGRES_USER: cms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: cms
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "cms", "-d", "cms"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  cms-migrate:
+    build:
+      context: .
+      target: migrate
+    image: ghcr.io/steering-agency/steering-cms-migrate:${CMS_TAG:-dev}
+    restart: "no"
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
+      PAYLOAD_SECRET: ${PAYLOAD_SECRET:?}
+      CMS_PUBLIC_URL: ${CMS_PUBLIC_URL:-http://localhost:3000}
+      CMS_INSTANCE_ID: ${CMS_INSTANCE_ID:-local}
+      CMS_EXTENSIONS: ${CMS_EXTENSIONS:-}
+      CMS_CORS_ORIGINS: ${CMS_CORS_ORIGINS:-}
+      CMS_JOBS_AUTORUN: ${CMS_JOBS_AUTORUN:-true}
+    networks:
+      - internal
+
+  cms:
+    build:
+      context: .
+      target: runtime
+    image: ghcr.io/steering-agency/steering-cms:${CMS_TAG:-dev}
+    restart: unless-stopped
+    mem_limit: 768m
+    depends_on:
+      cms-migrate:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    environment:
+      DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
+      NODE_ENV: production
+    networks:
+      - internal
+      - edge
+    # local/standalone only; behind nav-os Traefik no host port is published
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  minio:
+    profiles: ["s3"]
+    image: cgr.dev/chainguard/minio@sha256:0e37bf3b452dbea1f62d0782961a91304e051460f3b87cfd6bc65a5acdd66560
+    command: ["server", "/data", "--console-address", ":9001"]
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      MINIO_ROOT_USER: ${MEDIA_STORAGE_ACCESS_KEY_ID:-cms-media-root}
+      MINIO_ROOT_PASSWORD: ${MEDIA_STORAGE_SECRET_ACCESS_KEY:-cms-media-dev-secret}
+    volumes:
+      - minio_data:/data
+    networks:
+      - internal
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/9000 || exit 1
+          printf 'GET /minio/health/live HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' >&3
+          IFS= read -r status <&3
+          case "$$status" in
+            *" 200 "*) exit 0 ;;
+            *) exit 1 ;;
+          esac
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  minio-init:
+    profiles: ["s3"]
+    image: cgr.dev/chainguard/minio-client@sha256:d2817986e3aae7ba8d7e2bbbd39f190a08efa787183dedac8b027aa4e614a453
+    restart: "no"
+    mem_limit: 256m
+    entrypoint: ["/bin/bash", "/etc/minio/init.sh"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MEDIA_STORAGE_ACCESS_KEY_ID:-cms-media-root}
+      MINIO_ROOT_PASSWORD: ${MEDIA_STORAGE_SECRET_ACCESS_KEY:-cms-media-dev-secret}
+      MEDIA_STORAGE_BUCKET: ${MEDIA_STORAGE_BUCKET:-cms-media}
+      MEDIA_STORAGE_ACCESS_KEY_ID: ${MEDIA_STORAGE_ACCESS_KEY_ID:-cms-media-app}
+      MEDIA_STORAGE_SECRET_ACCESS_KEY: ${MEDIA_STORAGE_SECRET_ACCESS_KEY:-cms-media-dev-secret}
+    volumes:
+      - ./docker/minio/init.sh:/etc/minio/init.sh:ro
+      - ./docker/minio/policy.json:/etc/minio/policy.json:ro
+    networks:
+      - internal
+
+networks:
+  internal:
+    internal: true
+  edge:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  minio_data:
