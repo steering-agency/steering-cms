@@ -18,8 +18,11 @@ type RevalidationInput = {
   eventId: string;
 };
 
-type RequestWithLiveFlag = {
-  revalidationWasLive?: boolean;
+type LiveState = { status: string | undefined; slug: string | null };
+
+/** State before the write, keyed per document: bulk updates share one `req`. */
+type RequestWithLiveState = {
+  revalidationLive?: Record<string, LiveState>;
 };
 
 function localeOf(reqLocale: unknown): string | null {
@@ -56,11 +59,11 @@ async function queueJob(
   }
 }
 
-async function readLiveStatus(
+async function readLive(
   req: Parameters<CollectionAfterChangeHook>[0]["req"],
   collectionSlug: string,
   id: unknown,
-): Promise<string | undefined> {
+): Promise<LiveState> {
   const live = await req.payload.find({
     collection: collectionSlug as never,
     where: { id: { equals: id } },
@@ -70,7 +73,11 @@ async function readLiveStatus(
     limit: 1,
     req,
   });
-  return (live.docs[0] as { _status?: string } | undefined)?._status;
+  const doc = live.docs[0] as Record<string, unknown> | undefined;
+  return {
+    status: doc?._status as string | undefined,
+    slug: slugOf(doc),
+  };
 }
 
 /**
@@ -91,9 +98,9 @@ export function enqueueRevalidation(
     operation,
   }) => {
     if (!options.drafts || operation !== "update" || !originalDoc?.id) return;
-    (req as typeof req & RequestWithLiveFlag).revalidationWasLive =
-      (await readLiveStatus(req, collectionSlug, originalDoc.id)) ===
-      "published";
+    const request = req as typeof req & RequestWithLiveState;
+    (request.revalidationLive ??= {})[`${collectionSlug}:${originalDoc.id}`] =
+      await readLive(req, collectionSlug, originalDoc.id);
   };
 
   const afterChange: CollectionAfterChangeHook = async ({
@@ -108,7 +115,17 @@ export function enqueueRevalidation(
 
     const locale = localeOf(req.locale);
     const slug = slugOf(record);
-    const previousSlugValue = slugOf(previous);
+    const before = (req as typeof req & RequestWithLiveState)
+      .revalidationLive?.[`${collectionSlug}:${record.id}`];
+    const wasLive = before?.status === "published";
+    // With drafts, `previousDoc` is the latest draft, so only the published
+    // slug from before the write identifies the old public URL.
+    const previousSlugValue =
+      options.drafts && record._status === "published"
+        ? wasLive
+          ? before.slug
+          : null
+        : slugOf(previous);
     const previousSlug =
       previousSlugValue && previousSlugValue !== slug
         ? previousSlugValue
@@ -120,13 +137,14 @@ export function enqueueRevalidation(
       if (record._status === "published") {
         event = "publish";
       } else {
-        const liveStatus = await readLiveStatus(req, collectionSlug, record.id);
+        const { status: liveStatus } = await readLive(
+          req,
+          collectionSlug,
+          record.id,
+        );
         if (liveStatus === "published") {
           event = null;
-        } else if (
-          previous?._status === "published" ||
-          (req as typeof req & RequestWithLiveFlag).revalidationWasLive === true
-        ) {
+        } else if (previous?._status === "published" || wasLive) {
           event = "unpublish";
         }
       }

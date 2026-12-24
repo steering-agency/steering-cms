@@ -2,7 +2,7 @@ import type { TaskConfig } from "payload";
 import { env } from "@/env";
 import { getSiteSecrets } from "@/lib/siteSecrets";
 import { logWebhookFailure, originOf } from "@/lib/logger";
-import { validateOutboundUrl } from "@/lib/urlPolicy";
+import { checkResolvedTarget, validateOutboundUrl } from "@/lib/urlPolicy";
 import { sendWebhook, WebhookDeliveryError } from "@/lib/webhook/send";
 
 export type RevalidateSiteInput = {
@@ -41,16 +41,24 @@ export const revalidateSiteTask: TaskConfig<"revalidateSite"> = {
       return { output: { skipped: "no-url" } };
     }
 
-    const policy = validateOutboundUrl(secrets.revalidateUrl, {
-      production: env.NODE_ENV === "production",
-    });
+    const production = env.NODE_ENV === "production";
+    let policy = validateOutboundUrl(secrets.revalidateUrl, { production });
+    let errorName = "UrlPolicyError";
+    if (policy.ok) {
+      try {
+        policy = await checkResolvedTarget(policy.url, { production });
+      } catch {
+        errorName = "DnsLookupError";
+        policy = { ok: false, reason: "DNS lookup failed." };
+      }
+    }
     if (!policy.ok) {
       logWebhookFailure(req.payload.logger, {
         siteId,
         eventId: input.eventId,
         collection: input.collection,
         event: input.event,
-        errorName: "UrlPolicyError",
+        errorName,
         targetOrigin: originOf(secrets.revalidateUrl),
       });
       throw new Error("Revalidation URL failed policy checks");

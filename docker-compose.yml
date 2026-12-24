@@ -57,6 +57,9 @@ services:
     environment:
       DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
       NODE_ENV: production
+    volumes:
+      # Local-disk uploads. Unused when MEDIA_STORAGE_BUCKET is set.
+      - media_data:/app/media
     networks:
       - internal
       - edge
@@ -131,4 +134,5 @@ networks:
 
 volumes:
   postgres_data:
+  media_data:
   minio_data:

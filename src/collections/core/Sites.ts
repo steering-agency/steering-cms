@@ -6,6 +6,7 @@ import { superAdminField } from "@/access/superAdminField";
 import { tokenSiteId } from "@/access/siteScope";
 import { isApiToken, isInactive, isUser } from "@/access/roles";
 import { env } from "@/env";
+import { validateSiteSecret } from "@/lib/secretPolicy";
 import { validateOutboundUrl } from "@/lib/urlPolicy";
 import { LOCALE_CODES } from "@/lib/locales";
 
@@ -25,7 +26,7 @@ const secretField = (name: string, description: string): Field => ({
   type: "text",
   access: restrictedAccess,
   admin: {
-    description: `${description} Generated automatically; clear the field and save to rotate it.`,
+    description: `${description} Generated automatically; clear the field and save to rotate it. A manual value needs at least 32 characters.`,
     condition: (_data, _sibling, { user }) => isSuperAdmin(user as AccessUser),
   },
 });
@@ -66,8 +67,19 @@ export const Sites: CollectionConfig = {
   },
   hooks: {
     beforeValidate: [
-      ({ data }) => {
+      ({ data, originalDoc }) => {
         if (!data) return data;
+        for (const key of ["revalidateSecret", "previewSecret"] as const) {
+          const value = data[key];
+          // Empty means "generate". Unchanged values are not re-checked, so an
+          // edit by a site-admin is never blocked by a stored secret.
+          if (value === undefined || value === null || value === "") continue;
+          if (value === originalDoc?.[key]) continue;
+          const result = validateSiteSecret(value);
+          if (result !== true) {
+            throw new APIError(`${key}: ${result}`, 400, undefined, true);
+          }
+        }
         for (const key of ["revalidateUrl", "previewUrl"] as const) {
           const value = data[key];
           if (value === undefined || value === null || value === "") continue;

@@ -54,6 +54,9 @@ export default buildConfig({
   }),
   editor: lexicalEditor(),
   sharp,
+  // Payload only supports upload limits globally; `media` is the sole upload
+  // collection. Oversized files are rejected with HTTP 413.
+  upload: { limits: { fileSize: env.MEDIA_MAX_FILE_BYTES } },
   typescript: {
     outputFile: path.resolve(dirname, "payload-types.ts"),
   },

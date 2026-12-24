@@ -26,6 +26,9 @@ services:
     image: ghcr.io/steering-agency/steering-cms:${CMS_<TENANT>_TAG:?set CMS_<TENANT>_TAG in /opt/steering/state/versions.env}
     restart: unless-stopped
     mem_limit: 768m
+    volumes:
+      # Required unless MEDIA_STORAGE_BUCKET points at S3/MinIO. Back it up.
+      - cms_<tenant>_media:/app/media
     networks:
       - internal
       - edge
@@ -48,3 +51,6 @@ services:
       CMS_PUBLIC_URL: https://<cms-host>
       CMS_INSTANCE_ID: <tenant>
       CMS_JOBS_AUTORUN: "true"
+
+volumes:
+  cms_<tenant>_media:
