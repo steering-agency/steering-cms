@@ -42,6 +42,8 @@ LABEL org.opencontainers.image.version=$APP_VERSION
 LABEL org.opencontainers.image.revision=$VCS_REF
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
+# A new named volume copies this ownership, so the node user can write uploads.
+RUN mkdir -p /app/media && chown node:node /app/media
 USER node
 EXPOSE 3000
 ENV PORT=3000

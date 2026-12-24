@@ -71,6 +71,8 @@ pnpm dev
 | `MEDIA_PUBLIC_BASE_URL`     | Optional public media origin, no trailing slash.                            |
 | `PREVIEW_TOKEN_TTL_SECONDS` | Default `600`.                                                              |
 | `WEBHOOK_TIMEOUT_MS`        | Default `5000`.                                                             |
+| `MEDIA_MAX_FILE_BYTES`      | Upload cap. Default `52428800` (50 MiB). Larger uploads get HTTP 413.       |
+| `RATE_LIMIT_*_PER_MINUTE`   | `AUTH` 10, `PREVIEW` 120, `TOKEN` 600. `0` disables.                        |
 
 Compose also reads `POSTGRES_PASSWORD` and `CMS_TAG`.
 
@@ -85,6 +87,36 @@ Frontend processes use `CMS_API_URL`, `CMS_SITE_ID` (the site slug), `CMS_API_TO
 5. Deploy runs the `cms-migrate` service.
 
 Never enable schema `push` in production. This repo sets `push: false`.
+
+## Security limits
+
+### Outbound URLs
+
+`revalidateUrl` and `previewUrl` must use `https://` in production. Production also rejects loopback, RFC1918 and other private ranges, IPv6 ULA, `localhost` names, and link-local addresses including `169.254.169.254`. Link-local and cloud metadata addresses are rejected in every environment. Before each webhook the CMS resolves the hostname and rejects it if any address is blocked. Redirects are not followed.
+
+This does not defend against a DNS server that changes its answer between the check and the request. Only a super-admin can set these URLs. A frontend reachable only on a private network cannot receive webhooks in production.
+
+### Site secrets
+
+Leave a secret empty to generate one. A manual value needs at least 32 characters, at least 10 different characters, and no whitespace. Stored values are checked only when they change.
+
+### Rate limits
+
+Limits apply per client IP and per minute:
+
+- `AUTH`: `POST /api/users/{login,forgot-password,reset-password,unlock,first-register}`
+- `PREVIEW`: `/api/preview-content/*`
+- `TOKEN`: requests with an `api-tokens API-Key` header
+
+A limited request gets HTTP 429 with `Retry-After`. Counters live in process memory: they reset on restart and are not shared between replicas.
+
+The client IP is the last `X-Forwarded-For` entry, so run the CMS behind a reverse proxy that sets it, such as Traefik. Without one, a caller can forge the header. With a CDN in front of the proxy, clients can share a bucket.
+
+## Media storage
+
+Single-node production can keep uploads on local disk. Compose mounts the named volume `media_data` at `/app/media`. Without a volume, uploads are lost when the container is replaced. Back up this volume together with the database.
+
+Use S3 or MinIO (set `MEDIA_STORAGE_BUCKET`) when running more than one replica or on a host without durable disk. Switching later does not move existing files.
 
 ## S3 and MinIO
 
@@ -154,6 +186,39 @@ GET /api/pages?where[slug][equals]=about&locale=fa&fallback-locale=none&depth=1
 
 Preview responses send `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`.
 
+### Preview token
+
+The admin Preview button opens `{previewUrl}/api/preview?token=<token>`.
+
+```
+token   = payloadPart "." signaturePart
+payload = base64url(JSON claims)                               (no padding)
+sig     = base64url(HMAC_SHA256(previewSecret, payloadPart))   (no padding)
+```
+
+The HMAC input is the encoded `payloadPart` string, not the JSON. The key is the secret string as UTF-8; do not decode it first.
+
+| Claim        | Type                   | Meaning                         |
+| ------------ | ---------------------- | ------------------------------- |
+| `v`          | `1`                    | Format version                  |
+| `site`       | string                 | Site slug                       |
+| `collection` | string                 | `pages`, `posts`, or `projects` |
+| `id`         | number or string       | Document id                     |
+| `slug`       | string or `null`       | Slug when the token was made    |
+| `locale`     | `"fa"`, `"en"`, `null` | Editing locale                  |
+| `exp`        | number                 | Expiry, unix seconds            |
+
+The frontend accepts a token only when all of these hold:
+
+1. It has exactly two dot-separated parts.
+2. The signature matches, compared with `timingSafeEqual` after a length check.
+3. `v === 1` and `exp > now`.
+4. `site` equals `CMS_SITE_ID`.
+
+Build the redirect from `collection`, `slug`, and `locale` with your own route map. Never redirect to a URL taken from the request.
+
+On `preview-content`, a `?locale=` value must equal the `locale` claim. When the claim is `null`, omit the parameter, otherwise the CMS returns 401. The response is the document itself (depth 1, no locale fallback). Failures return 401 or 404.
+
 ### Revalidation webhook
 
 The CMS POSTs JSON:
@@ -168,6 +233,8 @@ The CMS POSTs JSON:
 }
 ```
 
+`previousSlug` is present only in the case described below.
+
 Headers:
 
 - `X-Steering-Timestamp`: unix seconds
@@ -180,10 +247,32 @@ Verify in a Next.js route handler:
 2. Reject when `|now - ts| > 300` seconds.
 3. Recompute HMAC-SHA256 over `${ts}.${raw}` with `CMS_REVALIDATE_SECRET`.
 4. Compare with `timingSafeEqual` after a length check.
-5. De-duplicate on `X-Steering-Event-Id`.
-6. Call `revalidateTag(\`cms:${siteId}:${collection}:${slug}\`)` and return 200.
+5. De-duplicate on `X-Steering-Event-Id`. Retries reuse the id.
+6. Revalidate the tags below and return 200.
 
-Keep a time-based ISR fallback, for example 3600 seconds. Tag fetches `cms:<site>:<collection>:<slug>`. Do not fetch the CMS at request time for public pages. A failed regeneration keeps serving the stale page.
+Tag every CMS fetch with `cms:<site>:<collection>`, and single-document fetches also with `cms:<site>:<collection>:<slug>`. On a webhook, expire the collection tag, plus the `slug` and `previousSlug` tags when present. In Next.js 16 use `revalidateTag(tag, { expire: 0 })`.
+
+#### Events
+
+| `event`     | Sent when                                                              | `slug`       |
+| ----------- | ---------------------------------------------------------------------- | ------------ |
+| `publish`   | A page, post, or project is saved as published, including every resave | Current slug |
+| `unpublish` | A published page, post, or project returns to draft                    | Current slug |
+| `delete`    | Any tracked document is deleted, even a never-published draft          | Last slug    |
+| `update`    | Redirects, site settings, navigation, or footer are created or saved   | `null`       |
+
+- Saving a draft over a published document sends nothing. So does saving a never-published draft.
+- `locale` is the locale of the editing request, or `null`. Publish status is per document, so revalidate every locale.
+- Media and site record changes send nothing.
+- Delivery expects a 2xx response. Failures are retried with exponential backoff. Order is not guaranteed.
+
+#### `previousSlug`
+
+On `publish`, `previousSlug` is sent when the slug that was published before this save differs from the new one, including after draft saves. It is compared in the request locale only.
+
+**Known limitations:** a slug changed in another locale is not reported. An `unpublish` after a draft slug change does not carry the old published slug. Expire the collection tag on every event so old URLs do not stay cached.
+
+Keep a time-based ISR fallback, for example 3600 seconds. Do not fetch the CMS at request time for public pages. A failed regeneration keeps serving the stale page.
 
 ## Delivery
 

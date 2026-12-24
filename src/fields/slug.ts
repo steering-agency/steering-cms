@@ -15,7 +15,7 @@ export function slugify(input: string): string {
 }
 
 /**
- * Localized, per-site unique, Latin ASCII slug (Diplomat ADR-012).
+ * Localized, per-site unique, Latin ASCII slug.
  * Filled from `title` when empty.
  */
 export function slugField(options: { collection: string }): Field {

@@ -21,6 +21,13 @@ const bool = (fallback: boolean) =>
       return ["1", "true", "yes", "on"].includes(v.toLowerCase());
     });
 
+/** Integer env var where unset or empty means `fallback`. */
+const int = (fallback: number, min: number) =>
+  z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.coerce.number().int().min(min).default(fallback),
+  );
+
 const optionalString = z
   .string()
   .optional()
@@ -58,6 +65,11 @@ const schema = z
     MEDIA_PUBLIC_BASE_URL: optionalUrl,
     PREVIEW_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(600),
     WEBHOOK_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+    MEDIA_MAX_FILE_BYTES: int(50 * 1024 * 1024, 1),
+    // Requests per minute per client IP. 0 disables a bucket.
+    RATE_LIMIT_AUTH_PER_MINUTE: int(10, 0),
+    RATE_LIMIT_PREVIEW_PER_MINUTE: int(120, 0),
+    RATE_LIMIT_TOKEN_PER_MINUTE: int(600, 0),
   })
   .superRefine((value, ctx) => {
     if (value.MEDIA_STORAGE_BUCKET) {
