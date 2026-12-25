@@ -12,9 +12,9 @@ describe("site restricted field writes", () => {
   let apiKey: string;
 
   const attempt = {
-    revalidateUrl: "http://localhost:4666/stolen",
+    revalidateUrl: "https://attacker.example/stolen",
     revalidateSecret: "attacker-secret-0123456789-abcdefghij",
-    previewUrl: "http://localhost:4666",
+    previewUrl: "https://attacker.example",
     previewSecret: "attacker-secret-abcdefghij-0123456789",
   };
 
@@ -36,8 +36,8 @@ describe("site restricted field writes", () => {
         slug: `write-a-${suffix}`,
         locales: ["fa", "en"],
         defaultLocale: "fa",
-        revalidateUrl: "http://localhost:3999/revalidate",
-        previewUrl: "http://localhost:3999",
+        revalidateUrl: "https://frontend.example/revalidate",
+        previewUrl: "https://frontend.example",
       },
       overrideAccess: true,
     });
