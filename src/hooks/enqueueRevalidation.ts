@@ -82,7 +82,8 @@ async function readLive(
 
 /**
  * Queue a signed revalidation webhook after the save commits.
- * Failures never fail the CMS write.
+ * Delivery failures never affect the CMS write. The job is stored in the save's
+ * own transaction, so if the database cannot store it, the save fails too.
  */
 export function enqueueRevalidation(
   collectionSlug: string,

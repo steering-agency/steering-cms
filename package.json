@@ -14,7 +14,8 @@
     "dev": "cross-env NODE_OPTIONS=--no-deprecation next dev",
     "start": "cross-env NODE_OPTIONS=--no-deprecation next start",
     "payload": "cross-env NODE_OPTIONS=--no-deprecation payload",
-    "migrate": "cross-env NODE_OPTIONS=--no-deprecation payload migrate",
+    "migrate": "cross-env NODE_OPTIONS=--no-deprecation payload run src/ops/migrate.ts",
+    "ops:preflight": "cross-env NODE_OPTIONS=--no-deprecation payload run src/ops/migrate.ts check",
     "migrate:create": "cross-env NODE_OPTIONS=--no-deprecation payload migrate:create",
     "generate:importmap": "cross-env NODE_OPTIONS=--no-deprecation payload generate:importmap",
     "generate:types": "cross-env NODE_OPTIONS=--no-deprecation payload generate:types",
@@ -25,7 +26,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run --config ./vitest.config.mts",
-    "test:int": "cross-env NODE_OPTIONS=--no-deprecation vitest run --config ./vitest.int.config.mts"
+    "test:int": "cross-env NODE_OPTIONS=--no-deprecation vitest run --config ./vitest.int.config.mts",
+    "test:ops": "vitest run --config ./vitest.ops.config.mts"
   },
   "dependencies": {
     "@payloadcms/db-postgres": "3.97.0",

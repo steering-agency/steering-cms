@@ -27,7 +27,7 @@ FROM deps AS migrate
 COPY . .
 ENV NODE_ENV=production
 USER node
-CMD ["pnpm", "payload", "migrate"]
+CMD ["pnpm", "migrate"]
 
 FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app

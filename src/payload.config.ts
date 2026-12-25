@@ -27,6 +27,7 @@ import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
 import { SiteSettings } from "./globals/SiteSettings";
 import { revalidateSiteTask } from "./jobs/revalidateSite.task";
+import { strictCommits, wholeBulkEdits } from "./lib/transactionIntegrity";
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
@@ -45,12 +46,16 @@ const config = buildConfig({
   cors: env.CMS_CORS_ORIGINS,
   csrf: [env.CMS_PUBLIC_URL, ...env.CMS_CORS_ORIGINS],
   graphQL: { disable: true },
-  db: postgresAdapter({
-    pool: { connectionString: env.DATABASE_URI },
-    push: false,
-    migrationDir: path.resolve(dirname, "migrations"),
-    localesSuffix: "_localized",
-  }),
+  db: strictCommits(
+    postgresAdapter({
+      pool: { connectionString: env.DATABASE_URI },
+      push: false,
+      // A mistyped database name must fail, not create an empty database.
+      disableCreateDatabase: true,
+      migrationDir: path.resolve(dirname, "migrations"),
+      localesSuffix: "_localized",
+    }),
+  ),
   editor: lexicalEditor(),
   sharp,
   // Payload only supports upload limits globally; `media` is the sole upload
@@ -152,6 +157,7 @@ const config = buildConfig({
         },
       },
     }),
+    wholeBulkEdits,
   ],
 });
 

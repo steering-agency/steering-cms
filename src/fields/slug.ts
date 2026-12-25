@@ -1,5 +1,32 @@
 import type { Field, TextFieldSingleValidation } from "payload";
-import { extractID } from "@/lib/extractID";
+import {
+  siteID,
+  slugTaken,
+  slugTakenMessage,
+  type SlugCollection,
+} from "@/hooks/uniqueSlugs";
+import { isLocaleCode } from "@/lib/locales";
+
+/** One suffix per duplication, shared by every language of the copy. */
+const copySuffixes = new WeakMap<object, string>();
+
+/**
+ * `<site>:<slug>` while the document is published, written by a database
+ * trigger and unique per language. Whatever the application stores is replaced.
+ */
+export const slugKeyField: Field = {
+  name: "slugKey",
+  type: "text",
+  localized: true,
+  unique: true,
+  hidden: true,
+  access: {
+    create: () => false,
+    read: () => false,
+    update: () => false,
+  },
+  hooks: { beforeDuplicate: [() => undefined] },
+};
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -18,7 +45,7 @@ export function slugify(input: string): string {
  * Localized, per-site unique, Latin ASCII slug.
  * Filled from `title` when empty.
  */
-export function slugField(options: { collection: string }): Field {
+export function slugField(options: { collection: SlugCollection }): Field {
   return {
     name: "slug",
     type: "text",
@@ -43,31 +70,26 @@ export function slugField(options: { collection: string }): Field {
           return value;
         },
       ],
+      beforeDuplicate: [
+        ({ value, data }) => {
+          if (typeof value !== "string" || value === "" || !data) return value;
+          const suffix =
+            copySuffixes.get(data) ?? crypto.randomUUID().slice(0, 4);
+          copySuffixes.set(data, suffix);
+          return `${value}-copy-${suffix}`;
+        },
+      ],
     },
     validate: (async (value, { req, id, data }) => {
       if (!value || !SLUG_PATTERN.test(value)) {
         return "Enter a Latin slug: lowercase letters, digits and hyphens only.";
       }
-      const siteId = extractID((data as { site?: unknown } | undefined)?.site);
-      if (siteId === null) return true;
-      const and: Record<string, unknown>[] = [
-        { slug: { equals: value } },
-        { site: { equals: siteId } },
-      ];
-      if (id !== undefined && id !== null) {
-        and.push({ id: { not_equals: id } });
-      }
-      const existing = await req.payload.find({
-        collection: options.collection as never,
-        where: { and } as never,
-        locale: req.locale as never,
-        depth: 0,
-        limit: 1,
-        req,
-        overrideAccess: true,
-      });
-      return existing.totalDocs > 0
-        ? "This slug is already used by another document of this site."
+      const site = siteID((data as { site?: unknown } | undefined)?.site);
+      if (site === null) return true;
+      const locale = isLocaleCode(req.locale) ? req.locale : "fa";
+      const claim = { site, locale, slug: value };
+      return (await slugTaken(req, options.collection, claim, id))
+        ? slugTakenMessage(locale)
         : true;
     }) satisfies TextFieldSingleValidation,
   };

@@ -72,6 +72,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Generate a secret for this run
         run: echo "PAYLOAD_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Generated files are current
+        # Schema defaults follow the instance ID, so generate with the one used
+        # for the committed migrations.
+        env:
+          CMS_INSTANCE_ID: local
+        timeout-minutes: 5
+        run: |
+          pnpm generate:types
+          pnpm migrate:create --skip-empty < /dev/null
+          changes="$(git status --porcelain -- src)"
+          if [ -n "$changes" ]; then
+            echo "Generated files are out of date:"
+            echo "$changes"
+            git diff -- src/payload-types.ts
+            exit 1
+          fi
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check
@@ -90,3 +106,41 @@ jobs:
           done
           curl -fsS http://localhost:3000/api/healthz
           pnpm test:int || { tail -n 200 "$RUNNER_TEMP/server.log"; exit 1; }
+
+  operations:
+    name: Operations checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: cms
+          POSTGRES_DB: cms
+          # Throwaway server that exists only for this job.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cms -d cms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # The tests create and drop their own databases on this server.
+      OPS_DATABASE_URI: postgres://cms@127.0.0.1:5432/cms
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # `pg_dump` must have the server's major version.
+      - run: pg_dump --version | grep -F " 16."
+      - name: Migration runner and migration tests
+        run: pnpm test:ops
