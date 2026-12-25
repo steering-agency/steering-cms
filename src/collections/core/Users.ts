@@ -11,6 +11,7 @@ import {
   ROLES,
   type AccessUser,
 } from "@/access/roles";
+import { env } from "@/env";
 import { firstUserIsSuperAdmin } from "@/hooks/firstUserIsSuperAdmin";
 import { guardUserWrites } from "@/hooks/guardUserWrites";
 import {
@@ -45,7 +46,15 @@ export const Users: CollectionConfig = {
     useAsTitle: "email",
     defaultColumns: ["email", "name", "role", "active"],
   },
-  auth: { maxLoginAttempts: 5, lockTime: 15 * 60 * 1000 },
+  auth: {
+    maxLoginAttempts: 5,
+    lockTime: 15 * 60 * 1000,
+    cookies: {
+      // Follows the public URL, so local http login keeps working.
+      secure: new URL(env.CMS_PUBLIC_URL).protocol === "https:",
+      sameSite: "Lax",
+    },
+  },
   access: {
     read: ({ req }) => {
       const user = req.user as AccessUser;

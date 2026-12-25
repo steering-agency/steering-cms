@@ -62,7 +62,7 @@ pnpm dev
 | `NODE_ENV`                  | `development`, `test`, or `production`. Default `development`.              |
 | `PAYLOAD_SECRET`            | Required. At least 32 characters.                                           |
 | `DATABASE_URI`              | Required `postgres://` URL.                                                 |
-| `CMS_PUBLIC_URL`            | Required admin and API origin.                                              |
+| `CMS_PUBLIC_URL`            | Required admin and API origin. `https://` in production, except localhost.  |
 | `CMS_INSTANCE_ID`           | Required slug, for example `diplomat`.                                      |
 | `CMS_EXTENSIONS`            | Comma-separated registry keys. Default empty.                               |
 | `CMS_CORS_ORIGINS`          | Comma-separated origins. Default empty.                                     |
@@ -89,6 +89,12 @@ Frontend processes use `CMS_API_URL`, `CMS_SITE_ID` (the site slug), `CMS_API_TO
 Never enable schema `push` in production. This repo sets `push: false`.
 
 ## Security limits
+
+### Browser security
+
+In production the CMS refuses to start when `CMS_PUBLIC_URL` is an `http://` address other than localhost, or when `PAYLOAD_DROP_DATABASE` is set. Login cookies are `HttpOnly` and `SameSite=Lax`, and also `Secure` when the URL is `https://`.
+
+Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: strict-origin-when-cross-origin`. A page on another origin cannot show CMS content, uploaded files included, in a frame. Set HSTS on the TLS proxy.
 
 ### Outbound URLs
 
