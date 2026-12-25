@@ -92,7 +92,7 @@ Never enable schema `push` in production. This repo sets `push: false`.
 
 ### Browser security
 
-In production the CMS refuses to start when `CMS_PUBLIC_URL` is an `http://` address other than localhost, or when `PAYLOAD_DROP_DATABASE` is set. Login cookies are `HttpOnly` and `SameSite=Lax`, and also `Secure` when the URL is `https://`.
+Production rejects a `CMS_PUBLIC_URL` that is an `http://` address other than localhost, and any use of `PAYLOAD_DROP_DATABASE`. Migrations then exit with an error. The server process stays up, but every request fails and the health check does not pass. Login cookies are `HttpOnly` and `SameSite=Lax`, and also `Secure` when the URL is `https://`.
 
 Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: strict-origin-when-cross-origin`. A page on another origin cannot show CMS content, uploaded files included, in a frame. Set HSTS on the TLS proxy.
 
