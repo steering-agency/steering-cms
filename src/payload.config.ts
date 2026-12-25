@@ -9,6 +9,7 @@ import { buildConfig } from "payload";
 import { fileURLToPath } from "url";
 import sharp from "sharp";
 
+import { LOCKS_SLUG, lockedDocumentsAccess } from "./access/lockedDocuments";
 import { isSuperAdmin, superAdminOnly, type AccessUser } from "./access/roles";
 import { ApiTokens } from "./collections/core/ApiTokens";
 import { Media } from "./collections/core/Media";
@@ -21,6 +22,7 @@ import { buildExtensionCollections } from "./collections/extensions";
 import { healthz } from "./endpoints/healthz";
 import { previewContent } from "./endpoints/previewContent";
 import { env } from "./env";
+import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
 import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
 import { SiteSettings } from "./globals/SiteSettings";
@@ -31,7 +33,7 @@ const dirname = path.dirname(filename);
 
 const storageEnabled = Boolean(env.MEDIA_STORAGE_BUCKET);
 
-export default buildConfig({
+const config = buildConfig({
   secret: env.PAYLOAD_SECRET,
   serverURL: env.CMS_PUBLIC_URL,
   admin: {
@@ -151,4 +153,19 @@ export default buildConfig({
       },
     }),
   ],
+});
+
+/**
+ * Payload adds its lock collection after plugins have run, so edit locks can
+ * only be scoped on the finished config.
+ */
+export default config.then((sanitized) => {
+  for (const collection of sanitized.collections) {
+    if (collection.slug === LOCKS_SLUG) {
+      Object.assign(collection.access, lockedDocumentsAccess);
+    } else if (!collection.slug.startsWith("payload-")) {
+      collection.hooks.beforeOperation.push(ignoreForeignLocks);
+    }
+  }
+  return sanitized;
 });
