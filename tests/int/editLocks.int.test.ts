@@ -10,7 +10,7 @@ const DENIED = [403, 404];
 const LOCKS = "payload-locked-documents";
 
 type Person =
-  "root" | "a1" | "a2" | "adminA" | "adminB" | "editorB" | "disabled";
+  "root" | "a1" | "a2" | "adminA" | "adminB" | "editorB" | "both" | "disabled";
 
 type Lock = {
   id: number;
@@ -190,11 +190,15 @@ describe("edit locks", () => {
       ["adminA", "site-admin"],
       ["adminB", "site-admin"],
       ["editorB", "site-editor"],
+      // Assigned to site A and site B.
+      ["both", "site-editor"],
       ["disabled", "site-editor"],
     ];
     for (const [person, role] of people) {
       const email = `${person}-locks-${suffix}@example.com`;
       const onB = person === "adminB" || person === "editorB";
+      const assigned =
+        person === "both" ? [siteA, siteB] : [onB ? siteB : siteA];
       ids[person] = (
         await payload.create({
           collection: "users",
@@ -203,7 +207,7 @@ describe("edit locks", () => {
             password,
             role,
             sites:
-              role === "super-admin" ? [] : [{ site: onB ? siteB : siteA }],
+              role === "super-admin" ? [] : assigned.map((site) => ({ site })),
           },
           overrideAccess: true,
         })
@@ -415,6 +419,112 @@ describe("edit locks", () => {
       };
       expect(body.docs.map((doc) => doc.id)).toEqual([free]);
       expect(body.errors.map((error) => error.id)).toEqual([held]);
+    });
+  });
+
+  describe("a user assigned to two sites", () => {
+    /** One page per site, each with the one-site editor who belongs there. */
+    const perSite = async () => [
+      { page: await newPage(siteA), local: "a1", outsider: "editorB" } as const,
+      { page: await newPage(siteB), local: "editorB", outsider: "a1" } as const,
+    ];
+
+    it("sees and honours real locks on both sites", async () => {
+      for (const { page, local } of await perSite()) {
+        await openInAdmin(local, page);
+        const seen = await openInAdmin("both", page);
+        expect(seen).toContain('"isLocked":true');
+        expect(await visibleLocks("both", page)).toHaveLength(1);
+        expect((await save("both", page)).status).toBe(423);
+        expect(await holdersOf(page)).toEqual([ids[local]]);
+        expect((await save(local, page)).status).toBe(200);
+      }
+    });
+
+    it("can take over on both sites", async () => {
+      for (const { page, local } of await perSite()) {
+        const lock = await hold(local, page);
+        expect((await takeOver("both", lock)).status).toBe(200);
+        expect((await save(local, page)).status).toBe(423);
+        expect((await save("both", page)).status).toBe(200);
+      }
+    });
+
+    it("holds locks that block the editors of each site", async () => {
+      for (const { page, local } of await perSite()) {
+        await openInAdmin("both", page);
+        expect(await holdersOf(page)).toEqual([ids.both]);
+        const seen = await openInAdmin(local, page);
+        expect(seen).toContain('"isLocked":true');
+        expect((await save(local, page)).status).toBe(423);
+        expect((await save("both", page)).status).toBe(200);
+      }
+    });
+
+    // I.3: a holder who shares a site with the reader stays visible, even when
+    // the locked document belongs to the holder's other site.
+    it("keeps their lock out of reach of the other site", async () => {
+      for (const { page, local, outsider } of await perSite()) {
+        const lock = await hold("both", page);
+        expect(await visibleLocks(local, page)).toEqual([lock]);
+        expect(await visibleLocks(outsider, page)).toEqual([lock]);
+
+        expect(DENIED).toContain((await takeOver(outsider, lock)).status);
+        expect(DENIED).toContain((await deleteLock(outsider, lock)).status);
+        expect(DENIED).toContain((await save(outsider, page)).status);
+        const where = `/api/pages?where[id][equals]=${page}&locale=fa`;
+        await rest(where, { token: tokens[outsider], method: "DELETE" });
+
+        expect(await holdersOf(page)).toEqual([ids.both]);
+        expect((await save(local, page)).status).toBe(423);
+      }
+    });
+
+    it("applies each site's real lock in one bulk update", async () => {
+      const [a, b] = await perSite();
+      const free = await newPage(siteB);
+      await hold("a1", a!.page);
+      await hold("editorB", b!.page);
+      await hold("disabled", free);
+      const response = await rest(
+        `/api/pages?where[id][in]=${a!.page},${b!.page},${free}&locale=fa`,
+        {
+          token: tokens.both,
+          method: "PATCH",
+          headers: json,
+          body: JSON.stringify({ title: "Bulk", _status: "published" }),
+        },
+      );
+      const body = (await response.json()) as {
+        docs: { id: number }[];
+        errors: { id: number }[];
+      };
+      expect(body.docs.map((doc) => doc.id)).toEqual([free]);
+      expect(body.errors.map((error) => error.id).sort()).toEqual(
+        [a!.page, b!.page].sort(),
+      );
+      expect(await holdersOf(a!.page)).toEqual([ids.a1]);
+      expect(await holdersOf(b!.page)).toEqual([ids.editorB]);
+    });
+
+    it("loses the lock only on a site they are removed from", async () => {
+      const [a, b] = await perSite();
+      await hold("both", a!.page);
+      await hold("both", b!.page);
+      const assign = (sites: number[]) =>
+        payload.update({
+          collection: "users",
+          id: ids.both,
+          data: { sites: sites.map((site) => ({ site })) },
+          overrideAccess: true,
+        });
+      await assign([siteA]);
+      try {
+        expect((await save("a1", a!.page)).status).toBe(423);
+        expect((await save("editorB", b!.page)).status).toBe(200);
+      } finally {
+        await assign([siteA, siteB]);
+      }
     });
   });
 
