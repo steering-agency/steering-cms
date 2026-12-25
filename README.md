@@ -129,7 +129,9 @@ A redirect's `from` path is unique within a site, whatever its locale setting.
 
 Saves to one collection of one site, redirects included, run one after another. A save that waits more than 10 seconds gets HTTP 409 and can be retried.
 
-A bulk edit saves the documents that do not conflict and lists the others. If the database itself fails it part way, for example because direct SQL took the same value at that moment, the whole edit gets HTTP 409: check the documents before trying again.
+A bulk edit saves the documents that do not conflict and lists the others. If the database itself fails it part way, for example because direct SQL took the same value at that moment, the whole edit is rolled back and gets HTTP 409.
+
+A change is reported as saved only if the database kept it. Otherwise the request gets HTTP 409 with "The database could not complete this change": check the documents before trying again. A bulk delete that fails this way may already have deleted some of the documents.
 
 ## Tests
 
@@ -348,6 +350,7 @@ Tag every CMS fetch with `cms:<site>:<collection>`, and single-document fetches 
 - `locale` is the locale of the editing request, or `null`. Publish status is per document, so revalidate every locale.
 - Media and site record changes send nothing.
 - Delivery expects a 2xx response. Failures are retried with exponential backoff. Order is not guaranteed.
+- A failed delivery never undoes the change. The delivery job is stored in the same transaction as the change, so if the database cannot store the job, the change is not saved either.
 
 #### `previousSlug`
 

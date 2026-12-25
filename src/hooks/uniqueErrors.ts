@@ -3,11 +3,10 @@
  *
  * Payload runs a bulk edit in one transaction and only collects each
  * document's error. So a document has to be refused before it is written, and
- * no database error may occur: that would end the transaction for the others.
+ * no database error may occur: that would end the transaction for the others
+ * (see `transactionIntegrity` for what happens then).
  */
-import { sql, type PostgresAdapter } from "@payloadcms/db-postgres";
 import {
-  APIError,
   ValidationError,
   type CollectionAfterErrorHook,
   type CollectionAfterOperationHook,
@@ -23,7 +22,7 @@ type Claims = Map<string, number | string>;
 export const isBulkEdit = (req: PayloadRequest): boolean =>
   req.context.uniqueClaims instanceof Map;
 
-export const trackBulkEdit: CollectionBeforeOperationHook = async ({
+export const trackBulkEdit: CollectionBeforeOperationHook = ({
   args,
   operation,
   req,
@@ -32,10 +31,8 @@ export const trackBulkEdit: CollectionBeforeOperationHook = async ({
   delete req.context.uniqueConflict;
   if (operation === "update" && (args as { id?: unknown }).id === undefined) {
     req.context.uniqueClaims = new Map();
-    req.context.bulkTransaction = await req.transactionID;
   } else {
     delete req.context.uniqueClaims;
-    delete req.context.bulkTransaction;
   }
   return args;
 };
@@ -63,37 +60,10 @@ export function rejectWritten(req: PayloadRequest, error: Error): never {
 }
 
 /**
- * A database error inside a bulk edit ends its transaction, or makes Payload
- * drop it. Postgres then answers the commit with a silent rollback, so the
- * documents listed as saved would not be. Fails the whole edit instead.
- */
-async function assertStillInTransaction(req: PayloadRequest): Promise<void> {
-  const started = req.context.bulkTransaction as number | string | undefined;
-  delete req.context.bulkTransaction;
-  if (started === undefined) return;
-  const db = (req.payload.db as unknown as PostgresAdapter).sessions?.[started]
-    ?.db;
-  if (db && (await req.transactionID) === started) {
-    try {
-      await db.execute(sql`SELECT 1`);
-      return;
-    } catch {
-      // The transaction is aborted.
-    }
-  }
-  throw new APIError(
-    "The database could not complete this bulk edit. Check the documents before trying again.",
-    409,
-    undefined,
-    true,
-  );
-}
-
-/**
  * Safety net: a bulk edit would otherwise commit a document it rejected after
- * writing it, or report documents that were rolled back.
+ * writing it.
  */
-export const abortOnConflict: CollectionAfterOperationHook = async ({
+export const abortOnConflict: CollectionAfterOperationHook = ({
   operation,
   req,
   result,
@@ -102,7 +72,6 @@ export const abortOnConflict: CollectionAfterOperationHook = async ({
     delete req.context.uniqueClaims;
     const conflict = req.context.uniqueConflict;
     if (conflict) throw conflict;
-    await assertStillInTransaction(req);
   }
   return result;
 };
