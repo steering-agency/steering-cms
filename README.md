@@ -96,6 +96,19 @@ Production rejects a `CMS_PUBLIC_URL` that is an `http://` address other than lo
 
 Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: strict-origin-when-cross-origin`. A page on another origin cannot show CMS content, uploaded files included, in a frame. Set HSTS on the TLS proxy.
 
+### Editorial links
+
+Redirect targets, navigation and footer URLs, and social URLs accept:
+
+- a path on the same site that starts with a single `/`, including non-Latin paths
+- an absolute `http://`, `https://`, `mailto:` or `tel:` link
+
+Navigation and footer URLs also accept a `#fragment` or a `?query` on the current page. Ordinary spaces around a value are removed before it is checked and saved.
+
+Everything else is rejected, including relative paths such as `about`, `./x` and `../x`, protocol-relative `//host`, backslashes, control characters, embedded credentials and other schemes.
+
+**Before deploying over existing data**, inspect the stored redirect targets and navigation, footer and social URLs, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field.
+
 ### Outbound URLs
 
 `revalidateUrl` and `previewUrl` must use `https://` in production. Production also rejects loopback, RFC1918 and other private ranges, IPv6 ULA, `localhost` names, and link-local addresses including `169.254.169.254`. Link-local and cloud metadata addresses are rejected in every environment. Before each webhook the CMS resolves the hostname and rejects it if any address is blocked. Redirects are not followed.

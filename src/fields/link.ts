@@ -1,5 +1,9 @@
 import type { Field } from "payload";
-import { validateLink } from "@/lib/linkPolicy";
+import { trimSpaces, validateLink } from "@/lib/linkPolicy";
+
+/** Navigation and footer links may also be a #fragment or a ?query. */
+const validateMenuLink = (value: unknown) =>
+  validateLink(value, { inPage: true });
 
 /** Shared link fields for navigation and footer. */
 export const linkFields: Field[] = [
@@ -25,17 +29,19 @@ export const linkFields: Field[] = [
     type: "text",
     admin: { condition: (_, sibling) => sibling?.type === "external" },
     validate: (value: string | null | undefined) =>
-      value ? validateLink(value) : true,
+      value ? validateMenuLink(value) : true,
     hooks: {
       beforeValidate: [
         // Payload does not validate a field its condition hides, but the API
         // still returns it, so drop an unsafe value left on an internal link.
-        ({ value, siblingData }) =>
-          siblingData?.type === "external" ||
-          !value ||
-          validateLink(value) === true
-            ? value
-            : null,
+        ({ value, siblingData }) => {
+          const link = trimSpaces(value);
+          return siblingData?.type === "external" ||
+            !link ||
+            validateMenuLink(link) === true
+            ? link
+            : null;
+        },
       ],
     },
   },

@@ -1,7 +1,7 @@
 import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
-import { validateLink } from "@/lib/linkPolicy";
+import { trimSpaces, validateLink } from "@/lib/linkPolicy";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
 const revalidation = enqueueRevalidation("site-settings", { drafts: false });
@@ -45,6 +45,7 @@ export const SiteSettings: CollectionConfig = {
           type: "text",
           required: true,
           validate: (value: string | null | undefined) => validateLink(value),
+          hooks: { beforeValidate: [({ value }) => trimSpaces(value)] },
         },
       ],
     },

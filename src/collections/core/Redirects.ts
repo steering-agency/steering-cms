@@ -2,7 +2,7 @@ import type { CollectionConfig, TextFieldSingleValidation } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { extractID } from "@/lib/extractID";
-import { validateLink } from "@/lib/linkPolicy";
+import { trimSpaces, validateLink } from "@/lib/linkPolicy";
 import { LOCALE_CODES } from "@/lib/locales";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
@@ -55,6 +55,7 @@ export const Redirects: CollectionConfig = {
       type: "text",
       required: true,
       validate: (value: string | null | undefined) => validateLink(value),
+      hooks: { beforeValidate: [({ value }) => trimSpaces(value)] },
     },
     {
       name: "type",
