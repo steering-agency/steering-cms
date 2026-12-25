@@ -88,6 +88,55 @@ Frontend processes use `CMS_API_URL`, `CMS_SITE_ID` (the site slug), `CMS_API_TO
 
 Never enable schema `push` in production. This repo sets `push: false`.
 
+### Running migrations
+
+`pnpm migrate`, which the `cms-migrate` image runs, is the only supported way to migrate. It takes a lock in the database, so when several runners start together one migrates and the others wait, then find nothing to do.
+
+`pnpm ops:preflight` runs the same checks and changes nothing. With Compose: `docker compose run --rm cms-migrate pnpm ops:preflight`.
+
+Both stop without changing anything when:
+
+- the server is older than Postgres 16
+- the database was changed by development mode (schema push)
+- the migration history has diverged from this version
+- the database holds duplicate slugs or redirects that a pending migration must make unique
+
+The database must already exist. A wrong name in `DATABASE_URI` is an error, not a new empty database.
+
+The lock belongs to one database session, so connect the runner to Postgres directly, not through a pooler in transaction mode. A runner waits 300 seconds for the lock; change this with `pnpm migrate lock-timeout=<seconds>`. The timeout message names the session that holds the lock. End it with `SELECT pg_terminate_backend(<pid>)` only when that runner no longer exists. A runner that loses its lock connection stops, its open migration is rolled back, and it is safe to run again.
+
+Do not use `payload migrate`, `migrate:down`, `migrate:refresh`, `migrate:reset` or `migrate:fresh` against data you care about. They take no lock and run no checks, and all but the first undo migrations, which removes data.
+
+### Rolling back
+
+Deploy the previous image and leave the schema as it is. Never run `migrate:down` in production.
+
+### Upgrading to unique slugs and redirects
+
+Back up the database first. Run `pnpm ops:preflight`; it lists every duplicate with the document IDs. Resolve them in the admin, then migrate. The migration never renames or deletes a document. It locks the content tables while it runs and gives up after 30 seconds if it cannot get the locks, so run it at a quiet time.
+
+If you roll back to the version before this one, it keeps working on the new schema, with two limits. It does not stop two drafts from taking one slug, and its Duplicate action keeps the slug. Publishing a second document with a live slug is still refused, but for a slug in another language the message is only `slug_key, _locale: Value must be unique`. Run `pnpm ops:preflight` after upgrading again and resolve what it reports.
+
+Direct SQL that changes publish status or a site bypasses the triggers that track live URLs. The preflight reports this and prints the statement that repairs it, for example `UPDATE pages_localized SET slug = slug;`.
+
+## Unique slugs and redirects
+
+A slug is unique within one site, one collection (pages, posts or projects) and one language. It is taken while another document has it live or in its latest version, so a published page with an unpublished rename holds both slugs. The same slug is allowed on another site, in another collection or in another language.
+
+Duplicating a document gives the copy a new slug such as `about-copy-7f3a`.
+
+A redirect's `from` path is unique within a site, whatever its locale setting.
+
+Saves to one collection of one site run one after another. A save that waits more than 10 seconds gets HTTP 409 and can be retried.
+
+## Tests
+
+| Command         | Needs                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| `pnpm test`     | Nothing                                                                                        |
+| `pnpm test:int` | A migrated, disposable database and a server started with `RATE_LIMIT_AUTH_PER_MINUTE=0`       |
+| `pnpm test:ops` | `OPS_DATABASE_URI` pointing at a disposable Postgres 16 server, and `psql` and `pg_dump` of 16 |
+
 ## Security limits
 
 ### Browser security
