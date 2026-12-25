@@ -48,6 +48,8 @@ const config = buildConfig({
   db: postgresAdapter({
     pool: { connectionString: env.DATABASE_URI },
     push: false,
+    // A mistyped database name must fail, not create an empty database.
+    disableCreateDatabase: true,
     migrationDir: path.resolve(dirname, "migrations"),
     localesSuffix: "_localized",
   }),
