@@ -129,9 +129,7 @@ export const uniqueIndexError: CollectionAfterErrorHook = ({
   else return;
 
   const message =
-    path === "from"
-      ? REDIRECT_TAKEN
-      : "This slug is already used by another document of this site, in one of its languages.";
+    path === "from" ? REDIRECT_TAKEN : "Slug already used on this site.";
   const refusal = new ValidationError({
     collection: collection.slug,
     errors: [{ path, message }],

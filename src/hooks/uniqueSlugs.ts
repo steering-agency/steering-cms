@@ -41,8 +41,9 @@ export function siteID(value: unknown): number | null {
   return Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? id : null;
 }
 
+// Short enough to be read in the admin's sidebar, which cuts long messages off.
 export const slugTakenMessage = (locale: string) =>
-  `This slug is already used by another document of this site (language: ${locale}).`;
+  `Slug already used (${locale}).`;
 
 function refusal(
   req: PayloadRequest,

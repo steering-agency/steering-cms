@@ -404,6 +404,45 @@ describe("bulk edits beside a concurrent writer", () => {
     await expectAccurate(result, ids, value, fromOf);
   });
 
+  // ---- single saves beside an unlocked writer ----
+
+  const refusal = async (method: string, path: string, body: object) => {
+    const response = await rest(path, {
+      token,
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = (await response.json()) as {
+      errors?: { data?: { errors?: { path: string; message: string }[] } }[];
+    };
+    return {
+      status: response.status,
+      errors: json.errors?.[0]?.data?.errors ?? [],
+    };
+  };
+
+  it("words a redirect the unique index refused like any other", async () => {
+    const value = `/${unique("index")}`;
+    const writer = await insertRedirect(siteA, value);
+    try {
+      const pending = refusal("POST", "/api/redirects", {
+        from: value,
+        to: "/y",
+        site: siteA,
+      });
+      await writer.blocksSomeone();
+      await writer.commit();
+      const result = await pending;
+      expect(result.status).toBe(400);
+      expect(result.errors).toEqual([
+        { path: "from", message: "A redirect from this path already exists." },
+      ]);
+    } finally {
+      await writer.rollback();
+    }
+  });
+
   // ---- slugs ----
 
   const page = async (site: number, slug: string) =>
@@ -423,6 +462,37 @@ describe("bulk edits beside a concurrent writer", () => {
       )
     )[0];
 
+  /** A published slug being taken by a writer that takes no lock. */
+  const takeSlug = async (value: string) => {
+    const holder = await page(siteA, unique("holder"));
+    const writer = await otherWriter(
+      "UPDATE pages_localized SET slug = $1 WHERE _parent_id = $2 AND _locale = 'fa'",
+      [value, holder],
+    );
+    return { holder, writer };
+  };
+
+  it("words a slug the unique index refused like any other", async () => {
+    const id = await page(siteA, unique("old"));
+    const value = unique("index");
+    const { writer } = await takeSlug(value);
+    try {
+      const pending = refusal("PATCH", `/api/pages/${id}?locale=fa`, {
+        slug: value,
+        _status: "published",
+      });
+      await writer.blocksSomeone();
+      await writer.commit();
+      const result = await pending;
+      expect(result.status).toBe(400);
+      expect(result.errors).toEqual([
+        { path: "slug", message: "Slug already used on this site." },
+      ]);
+    } finally {
+      await writer.rollback();
+    }
+  });
+
   // A writer outside this version (the previous image, or SQL) takes no lock,
   // so the unique index can still fail an edit part way.
   for (const first of ["the other site", "the contested site"]) {
@@ -431,13 +501,8 @@ describe("bulk edits beside a concurrent writer", () => {
         first === "the other site" ? [siteB, siteA] : [siteA, siteB];
       const ids: number[] = [];
       for (const site of sites) ids.push(await page(site, unique("old")));
-      const holder = await page(siteA, unique("holder"));
       const value = unique("taken");
-
-      const writer = await otherWriter(
-        "UPDATE pages_localized SET slug = $1 WHERE _parent_id = $2 AND _locale = 'fa'",
-        [value, holder],
-      );
+      const { holder, writer } = await takeSlug(value);
       try {
         const pending = bulk("pages", ids, {
           slug: value,
