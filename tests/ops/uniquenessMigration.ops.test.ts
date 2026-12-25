@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -243,6 +243,59 @@ describe("unique slugs migration", () => {
       });
     }
   }
+
+  /** Another session inside a transaction that has read `table`. */
+  const holdTable = async (url: string, table: string) => {
+    const child = spawn(
+      "psql",
+      ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", url],
+      { stdio: ["pipe", "ignore", "pipe"] },
+    );
+    const closed = new Promise((resolve) => child.on("close", resolve));
+    child.stdin.write(`BEGIN; LOCK TABLE ${table} IN ACCESS SHARE MODE;\n`);
+    let released = false;
+    const release = async () => {
+      if (!released) child.stdin.end("COMMIT;\n");
+      released = true;
+      await closed;
+    };
+    const held = () =>
+      psql(
+        url,
+        `SELECT count(*) FROM pg_locks WHERE granted
+           AND relation = '${table}'::regclass AND mode = 'AccessShareLock'
+           AND pid <> pg_backend_pid()`,
+      ) !== "0";
+    for (let i = 0; !held(); i += 1) {
+      if (i > 100) {
+        await release();
+        throw new Error(`Could not lock ${table}.`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return release;
+  };
+
+  it("gives up on a locked table without changing anything, then succeeds", async () => {
+    const { url } = createDatabase(previous);
+    psql(url, VALID);
+    const before = dump(url);
+    const release = await holdTable(url, "pages_localized");
+    try {
+      const started = Date.now();
+      const refused = await migrate(current, url).done;
+      // The migration waits 30 seconds for the table.
+      expect(Date.now() - started).toBeGreaterThanOrEqual(30_000);
+      expect(refused.code, refused.output).not.toBe(0);
+      expect(refused.output).toContain("lock timeout");
+      expect(dump(url)).toBe(before);
+    } finally {
+      await release();
+    }
+    const retry = await migrate(current, url).done;
+    expect(retry.code, retry.output).toBe(0);
+    expect(keys(url, "pages")).toContain("1|fa|1:about");
+  });
 
   it("keeps its triggers and indexes through a dump and restore", async () => {
     const source = await upgraded();
