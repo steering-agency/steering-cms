@@ -7,6 +7,7 @@ import {
   isSiteEditor,
   isSuperAdmin,
   isUser,
+  superAdminOnly,
 } from "@/access/roles";
 
 const superAdmin = {
@@ -42,6 +43,29 @@ describe("role helpers", () => {
     expect(isUser(siteEditor)).toBe(true);
     expect(isApiToken(token)).toBe(true);
     expect(isUser(token)).toBe(false);
+  });
+});
+
+describe("disabled users", () => {
+  const disabled = [superAdmin, siteAdmin, siteEditor].map((user) => ({
+    ...user,
+    active: false,
+  }));
+
+  it.each(disabled)("gives a disabled $role no role at all", (user) => {
+    expect(isUser(user)).toBe(false);
+    expect(isSuperAdmin(user)).toBe(false);
+    expect(isSiteAdmin(user)).toBe(false);
+    expect(isSiteEditor(user)).toBe(false);
+    expect(superAdminOnly({ req: { user } })).toBe(false);
+    expect(readAccessFor(user)).toBe(false);
+    expect(mediaReadFor(user, false)).toBe(false);
+  });
+
+  it("treats a missing active flag as enabled", () => {
+    expect(isSuperAdmin(superAdmin)).toBe(true);
+    expect(isSuperAdmin({ ...superAdmin, active: null })).toBe(true);
+    expect(superAdminOnly({ req: { user: superAdmin } })).toBe(true);
   });
 });
 

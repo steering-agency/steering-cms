@@ -9,7 +9,7 @@ import { buildConfig } from "payload";
 import { fileURLToPath } from "url";
 import sharp from "sharp";
 
-import { isSuperAdmin, type AccessUser } from "./access/roles";
+import { isSuperAdmin, superAdminOnly, type AccessUser } from "./access/roles";
 import { ApiTokens } from "./collections/core/ApiTokens";
 import { Media } from "./collections/core/Media";
 import { Pages } from "./collections/core/Pages";
@@ -28,9 +28,6 @@ import { revalidateSiteTask } from "./jobs/revalidateSite.task";
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
-
-const superAdminOnly = ({ req }: { req: { user?: unknown } }) =>
-  isSuperAdmin(req.user as AccessUser);
 
 const storageEnabled = Boolean(env.MEDIA_STORAGE_BUCKET);
 

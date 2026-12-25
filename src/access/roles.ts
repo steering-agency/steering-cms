@@ -14,8 +14,12 @@ export type AccessUser =
   | null
   | undefined;
 
+/**
+ * An admin-panel user who has not been disabled. Every role helper builds on
+ * this, so a disabled account holds no role.
+ */
 export const isUser = (user: AccessUser): boolean =>
-  Boolean(user) && user?.collection === "users";
+  Boolean(user) && user?.collection === "users" && user?.active !== false;
 
 export const isApiToken = (user: AccessUser): boolean =>
   Boolean(user) && user?.collection === "api-tokens";
@@ -31,6 +35,9 @@ export const isSiteEditor = (user: AccessUser): boolean =>
 
 export const hasRole = (user: AccessUser, roles: readonly Role[]): boolean =>
   isUser(user) && roles.includes(user?.role as Role);
+
+export const superAdminOnly = ({ req }: { req: { user?: unknown } }) =>
+  isSuperAdmin(req.user as AccessUser);
 
 export const isInactive = (user: AccessUser): boolean =>
   Boolean(user) && user?.active === false;

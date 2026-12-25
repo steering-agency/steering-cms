@@ -7,11 +7,16 @@ import {
   isSiteAdmin,
   isSiteEditor,
   isSuperAdmin,
+  isUser,
   ROLES,
   type AccessUser,
 } from "@/access/roles";
 import { firstUserIsSuperAdmin } from "@/hooks/firstUserIsSuperAdmin";
 import { guardUserWrites } from "@/hooks/guardUserWrites";
+import {
+  refuseRefreshWhenDisabled,
+  revokeSessionsOfDisabledUser,
+} from "@/hooks/revokeSessions";
 
 /** super-admin always; site-admin only when editing someone else. */
 const manageOthersOnly: FieldAccess = ({ req, id }) => {
@@ -77,6 +82,16 @@ export const Users: CollectionConfig = {
       return false;
     },
     readVersions: () => false,
+    admin: ({ req }) => isUser(req.user as AccessUser),
+    // Without this the multi-tenant plugin lets any signed-in actor, API
+    // tokens included, reset another account's login lockout.
+    unlock: ({ req }) => {
+      const user = req.user as AccessUser;
+      if (isSuperAdmin(user)) return true;
+      // The plugin narrows this to the site-admin's own sites.
+      if (isSiteAdmin(user)) return { role: { equals: "site-editor" } };
+      return false;
+    },
   },
   hooks: {
     beforeLogin: [
@@ -88,6 +103,8 @@ export const Users: CollectionConfig = {
       },
     ],
     beforeValidate: [firstUserIsSuperAdmin, guardUserWrites],
+    beforeChange: [revokeSessionsOfDisabledUser],
+    beforeOperation: [refuseRefreshWhenDisabled],
   },
   fields: [
     { name: "name", type: "text" },
