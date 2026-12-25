@@ -7,6 +7,7 @@ import {
   mediaUpdate,
 } from "@/access/media";
 import { setMediaPrefix } from "@/hooks/setMediaPrefix";
+import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
 export const Media: CollectionConfig = {
   slug: "media",
@@ -23,7 +24,7 @@ export const Media: CollectionConfig = {
     readVersions: () => false,
     unlock: mediaUnlock,
   },
-  hooks: { beforeOperation: [setMediaPrefix] },
+  hooks: { beforeOperation: [setMediaPrefix, forcePublishedForTokens] },
   upload: {
     focalPoint: true,
     adminThumbnail: "thumb",

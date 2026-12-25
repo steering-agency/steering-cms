@@ -2,6 +2,7 @@ import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { validateLink } from "@/lib/linkPolicy";
+import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
 const revalidation = enqueueRevalidation("site-settings", { drafts: false });
 
@@ -13,6 +14,7 @@ export const SiteSettings: CollectionConfig = {
   hooks: {
     afterChange: [revalidation.afterChange],
     afterDelete: [revalidation.afterDelete],
+    beforeOperation: [forcePublishedForTokens],
   },
   fields: [
     { name: "siteTitle", type: "text", localized: true },

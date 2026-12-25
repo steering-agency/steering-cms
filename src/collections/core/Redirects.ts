@@ -4,6 +4,7 @@ import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { extractID } from "@/lib/extractID";
 import { validateLink } from "@/lib/linkPolicy";
 import { LOCALE_CODES } from "@/lib/locales";
+import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
 const revalidation = enqueueRevalidation("redirects", { drafts: false });
 
@@ -15,6 +16,7 @@ export const Redirects: CollectionConfig = {
   hooks: {
     afterChange: [revalidation.afterChange],
     afterDelete: [revalidation.afterDelete],
+    beforeOperation: [forcePublishedForTokens],
   },
   fields: [
     {
