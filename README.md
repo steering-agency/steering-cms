@@ -62,7 +62,7 @@ pnpm dev
 | `NODE_ENV`                  | `development`, `test`, or `production`. Default `development`.              |
 | `PAYLOAD_SECRET`            | Required. At least 32 characters.                                           |
 | `DATABASE_URI`              | Required `postgres://` URL.                                                 |
-| `CMS_PUBLIC_URL`            | Required admin and API origin.                                              |
+| `CMS_PUBLIC_URL`            | Required admin and API origin. `https://` in production, except localhost.  |
 | `CMS_INSTANCE_ID`           | Required slug, for example `diplomat`.                                      |
 | `CMS_EXTENSIONS`            | Comma-separated registry keys. Default empty.                               |
 | `CMS_CORS_ORIGINS`          | Comma-separated origins. Default empty.                                     |
@@ -89,6 +89,25 @@ Frontend processes use `CMS_API_URL`, `CMS_SITE_ID` (the site slug), `CMS_API_TO
 Never enable schema `push` in production. This repo sets `push: false`.
 
 ## Security limits
+
+### Browser security
+
+Production rejects a `CMS_PUBLIC_URL` that is an `http://` address other than localhost, and any use of `PAYLOAD_DROP_DATABASE`. Migrations then exit with an error. The server process stays up, but every request fails and the health check does not pass. Login cookies are `HttpOnly` and `SameSite=Lax`, and also `Secure` when the URL is `https://`.
+
+Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: strict-origin-when-cross-origin`. A page on another origin cannot show CMS content, uploaded files included, in a frame. Set HSTS on the TLS proxy.
+
+### Editorial links
+
+Redirect targets, navigation and footer URLs, and social URLs accept:
+
+- a path on the same site that starts with a single `/`, including non-Latin paths
+- an absolute `http://`, `https://`, `mailto:` or `tel:` link
+
+Navigation and footer URLs also accept a `#fragment` or a `?query` on the current page. Ordinary spaces around a value are removed before it is checked and saved.
+
+Everything else is rejected, including relative paths such as `about`, `./x` and `../x`, protocol-relative `//host`, backslashes, control characters, embedded credentials and other schemes.
+
+**Before deploying over existing data**, inspect the stored redirect targets and navigation, footer and social URLs, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field.
 
 ### Outbound URLs
 
@@ -177,6 +196,19 @@ Example:
 ```
 GET /api/pages?where[slug][equals]=about&locale=fa&fallback-locale=none&depth=1
 ```
+
+### Query limits
+
+Requests made with an API token are capped. Admin users are not affected.
+
+| Request                                  | Result                             |
+| ---------------------------------------- | ---------------------------------- |
+| No `limit`                               | 10 items                           |
+| `limit` above 100, `limit=0` or negative | 100 items                          |
+| `pagination=false` without a `limit`     | 10 items, with pagination still on |
+| `depth` above 2                          | Depth 2                            |
+
+No request returns more than 100 items. To read a whole collection, request pages with `limit=100&page=<n>`, starting at 1, until `hasNextPage` is `false`.
 
 ### Preview
 

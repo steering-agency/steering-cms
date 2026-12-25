@@ -6,6 +6,7 @@ import {
   isUser,
   type AccessUser,
 } from "./roles";
+import { tokenSiteIsActive } from "./content";
 import { tokenSiteId } from "./siteScope";
 
 /**
@@ -15,19 +16,28 @@ import { tokenSiteId } from "./siteScope";
 export function mediaReadFor(
   user: AccessUser,
   isReadingStaticFile?: boolean,
+  siteActive = true,
 ): boolean | Where {
   if (isReadingStaticFile) return true;
   if (!user) return false;
   if (isInactive(user)) return false;
   if (isApiToken(user)) {
     const site = tokenSiteId(user);
-    return site === null ? false : { site: { equals: site } };
+    if (site === null || !siteActive) return false;
+    return { site: { equals: site } };
   }
   return isUser(user); // plugin adds `site in user.sites` for non-super-admins
 }
 
-export const mediaRead: Access = ({ req, isReadingStaticFile }) =>
-  mediaReadFor(req.user as AccessUser, isReadingStaticFile);
+export const mediaRead: Access = ({ req, isReadingStaticFile }) => {
+  const user = req.user as AccessUser;
+  if (isReadingStaticFile || !isApiToken(user)) {
+    return mediaReadFor(user, isReadingStaticFile);
+  }
+  return tokenSiteIsActive(req).then((siteActive) =>
+    mediaReadFor(user, false, siteActive),
+  );
+};
 
 export const mediaCreate: Access = ({ req }) =>
   !isInactive(req.user as AccessUser) &&

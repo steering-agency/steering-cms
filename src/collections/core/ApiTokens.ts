@@ -1,11 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { CollectionConfig } from "payload";
-import { isSuperAdmin, type AccessUser } from "@/access/roles";
+import { superAdminOnly } from "@/access/roles";
 
 const CREATED_API_KEY = "createdApiKey";
-
-const superAdminOnly = ({ req }: { req: { user?: unknown } }) =>
-  isSuperAdmin(req.user as AccessUser);
 
 /**
  * Site-scoped, read-only API tokens. Auth header:

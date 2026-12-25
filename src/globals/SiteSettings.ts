@@ -1,6 +1,8 @@
 import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
+import { trimSpaces, validateLink } from "@/lib/linkPolicy";
+import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
 const revalidation = enqueueRevalidation("site-settings", { drafts: false });
 
@@ -12,6 +14,7 @@ export const SiteSettings: CollectionConfig = {
   hooks: {
     afterChange: [revalidation.afterChange],
     afterDelete: [revalidation.afterDelete],
+    beforeOperation: [forcePublishedForTokens],
   },
   fields: [
     { name: "siteTitle", type: "text", localized: true },
@@ -37,7 +40,13 @@ export const SiteSettings: CollectionConfig = {
             { label: "Website", value: "website" },
           ],
         },
-        { name: "url", type: "text", required: true },
+        {
+          name: "url",
+          type: "text",
+          required: true,
+          validate: (value: string | null | undefined) => validateLink(value),
+          hooks: { beforeValidate: [({ value }) => trimSpaces(value)] },
+        },
       ],
     },
   ],

@@ -1,4 +1,4 @@
-import type { Access, Where } from "payload";
+import type { Access, PayloadRequest, Where } from "payload";
 import {
   hasRole,
   isApiToken,
@@ -27,13 +27,15 @@ export type ContentAccessOptions = {
  */
 export function readAccessFor(
   user: AccessUser,
-  options: { drafts?: boolean } = {},
+  options: { drafts?: boolean; siteActive?: boolean } = {},
 ): boolean | Where {
   if (!user) return false;
   if (isInactive(user)) return false;
   if (isApiToken(user)) {
     const site = tokenSiteId(user);
-    if (site === null) return false;
+    // Refused outright (403) for a deactivated site, so a frontend keeps the
+    // pages it has instead of publishing an empty list.
+    if (site === null || options.siteActive === false) return false;
     const and: Where[] = [{ site: { equals: site } }];
     if (options.drafts) and.push({ _status: { equals: "published" } });
     return { and };
@@ -42,12 +44,33 @@ export function readAccessFor(
   return isUser(user);
 }
 
+/** Whether the token's site exists and has not been deactivated. */
+export async function tokenSiteIsActive(req: PayloadRequest): Promise<boolean> {
+  const id = tokenSiteId(req.user as AccessUser);
+  if (id === null) return false;
+  // Without `req`: a nested query would reset this request's fallback locale.
+  const site = await req.payload.findByID({
+    collection: "sites",
+    id,
+    depth: 0,
+    disableErrors: true,
+    overrideAccess: true,
+  });
+  return Boolean(site && site.active !== false);
+}
+
 export function makeContentAccess(options: ContentAccessOptions = {}) {
   const write = options.write ?? ALL;
   const remove = options.remove ?? ADMINS;
 
-  const read: Access = ({ req }) =>
-    readAccessFor(req.user as AccessUser, { drafts: options.drafts });
+  const read: Access = ({ req }) => {
+    const user = req.user as AccessUser;
+    const { drafts } = options;
+    if (!isApiToken(user)) return readAccessFor(user, { drafts });
+    return tokenSiteIsActive(req).then((siteActive) =>
+      readAccessFor(user, { drafts, siteActive }),
+    );
+  };
   const create: Access = ({ req }) =>
     !isInactive(req.user as AccessUser) &&
     hasRole(req.user as AccessUser, write);

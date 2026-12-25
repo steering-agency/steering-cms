@@ -35,11 +35,12 @@ Header: `Authorization: api-tokens API-Key <key>`. The token is read-only, sees 
 | Settings      | `GET /api/site-settings?limit=1&locale=<l>`                              |
 | Navigation    | `GET /api/navigation?limit=1&locale=<l>`                                 |
 | Footer        | `GET /api/footer?limit=1&locale=<l>`                                     |
-| Redirects     | `GET /api/redirects?limit=<n>`                                           |
+| Redirects     | `GET /api/redirects?limit=100&page=<p>`                                  |
 | Media records | `GET /api/media`; file URLs need no token                                |
 | Site          | `GET /api/sites`                                                         |
 
 - List responses are `{ docs, totalDocs, totalPages, page, ... }`. Add `depth=1` to populate relations. A relation the token cannot read may come back as a bare id.
+- A token request returns at most 100 items and populates to depth 2 at most. Page until `hasNextPage` is `false`. See [query limits](../README.md#query-limits).
 - Treat a document with an empty `title` in a locale as untranslated: 404, and leave it out of hreflang and the sitemap.
 - Media URLs point at the CMS origin, or at `MEDIA_PUBLIC_BASE_URL`. Add that host to `images.remotePatterns`.
 - On HTTP 429, wait for `Retry-After`. A large static build from one IP can exceed `RATE_LIMIT_TOKEN_PER_MINUTE` (default 600).

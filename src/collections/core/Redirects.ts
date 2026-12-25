@@ -2,7 +2,9 @@ import type { CollectionConfig, TextFieldSingleValidation } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { extractID } from "@/lib/extractID";
+import { trimSpaces, validateLink } from "@/lib/linkPolicy";
 import { LOCALE_CODES } from "@/lib/locales";
+import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
 const revalidation = enqueueRevalidation("redirects", { drafts: false });
 
@@ -14,6 +16,7 @@ export const Redirects: CollectionConfig = {
   hooks: {
     afterChange: [revalidation.afterChange],
     afterDelete: [revalidation.afterDelete],
+    beforeOperation: [forcePublishedForTokens],
   },
   fields: [
     {
@@ -51,10 +54,8 @@ export const Redirects: CollectionConfig = {
       name: "to",
       type: "text",
       required: true,
-      validate: (value: string | null | undefined) =>
-        value && (value.startsWith("/") || /^https?:\/\//.test(value))
-          ? true
-          : "Must be a path starting with / or an absolute URL.",
+      validate: (value: string | null | undefined) => validateLink(value),
+      hooks: { beforeValidate: [({ value }) => trimSpaces(value)] },
     },
     {
       name: "type",

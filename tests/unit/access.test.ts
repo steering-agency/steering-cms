@@ -7,6 +7,7 @@ import {
   isSiteEditor,
   isSuperAdmin,
   isUser,
+  superAdminOnly,
 } from "@/access/roles";
 
 const superAdmin = {
@@ -42,6 +43,29 @@ describe("role helpers", () => {
     expect(isUser(siteEditor)).toBe(true);
     expect(isApiToken(token)).toBe(true);
     expect(isUser(token)).toBe(false);
+  });
+});
+
+describe("disabled users", () => {
+  const disabled = [superAdmin, siteAdmin, siteEditor].map((user) => ({
+    ...user,
+    active: false,
+  }));
+
+  it.each(disabled)("gives a disabled $role no role at all", (user) => {
+    expect(isUser(user)).toBe(false);
+    expect(isSuperAdmin(user)).toBe(false);
+    expect(isSiteAdmin(user)).toBe(false);
+    expect(isSiteEditor(user)).toBe(false);
+    expect(superAdminOnly({ req: { user } })).toBe(false);
+    expect(readAccessFor(user)).toBe(false);
+    expect(mediaReadFor(user, false)).toBe(false);
+  });
+
+  it("treats a missing active flag as enabled", () => {
+    expect(isSuperAdmin(superAdmin)).toBe(true);
+    expect(isSuperAdmin({ ...superAdmin, active: null })).toBe(true);
+    expect(superAdminOnly({ req: { user: superAdmin } })).toBe(true);
   });
 });
 
@@ -81,5 +105,24 @@ describe("media read access", () => {
 
   it("scopes token record reads to the bound site", () => {
     expect(mediaReadFor(token, false)).toEqual({ site: { equals: 10 } });
+  });
+});
+
+describe("deactivated site", () => {
+  const token = { collection: "api-tokens", id: 1, site: 10, active: true };
+
+  it("refuses its API tokens outright rather than returning nothing", () => {
+    expect(readAccessFor(token, { siteActive: false })).toBe(false);
+    expect(readAccessFor(token, { drafts: true, siteActive: false })).toBe(
+      false,
+    );
+    expect(mediaReadFor(token, false, false)).toBe(false);
+  });
+
+  it("leaves admin users and public files alone", () => {
+    const superAdmin = { collection: "users", id: 1, role: "super-admin" };
+    expect(readAccessFor(superAdmin, { siteActive: false })).toBe(true);
+    expect(mediaReadFor(superAdmin, false, false)).toBe(true);
+    expect(mediaReadFor(null, true, false)).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { CollectionConfig, Field } from "payload";
 import { APIError } from "payload";
+import { tokenSiteIsActive } from "@/access/content";
 import { isSiteAdmin, isSuperAdmin, type AccessUser } from "@/access/roles";
 import { superAdminField } from "@/access/superAdminField";
 import { tokenSiteId } from "@/access/siteScope";
@@ -9,6 +10,7 @@ import { env } from "@/env";
 import { validateSiteSecret } from "@/lib/secretPolicy";
 import { validateOutboundUrl } from "@/lib/urlPolicy";
 import { LOCALE_CODES } from "@/lib/locales";
+import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
 const generateSecret = () => randomBytes(32).toString("base64url");
 
@@ -54,7 +56,10 @@ export const Sites: CollectionConfig = {
       if (!user || isInactive(user)) return false;
       if (isApiToken(user)) {
         const site = tokenSiteId(user);
-        return site === null ? false : { id: { equals: site } };
+        if (site === null) return false;
+        return tokenSiteIsActive(req).then((active) =>
+          active ? { id: { equals: site } } : false,
+        );
       }
       return isUser(user);
     },
@@ -66,6 +71,7 @@ export const Sites: CollectionConfig = {
     readVersions: () => false,
   },
   hooks: {
+    beforeOperation: [forcePublishedForTokens],
     beforeValidate: [
       ({ data, originalDoc }) => {
         if (!data) return data;

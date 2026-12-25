@@ -21,6 +21,12 @@ const bool = (fallback: boolean) =>
       return ["1", "true", "yes", "on"].includes(v.toLowerCase());
     });
 
+const isLoopbackHost = (host: string): boolean =>
+  host === "localhost" ||
+  host.endsWith(".localhost") ||
+  host === "[::1]" ||
+  /^127(\.\d{1,3}){3}$/.test(host);
+
 /** Integer env var where unset or empty means `fallback`. */
 const int = (fallback: number, min: number) =>
   z.preprocess(
@@ -49,6 +55,8 @@ const schema = z
       .string()
       .regex(/^postgres(ql)?:\/\//, "must be a postgres:// URL"),
     CMS_PUBLIC_URL: z.string().url(),
+    // Read by the Postgres adapter, which drops the database on connect.
+    PAYLOAD_DROP_DATABASE: bool(false),
     CMS_INSTANCE_ID: z
       .string()
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "must be a lowercase slug"),
@@ -72,6 +80,26 @@ const schema = z
     RATE_LIMIT_TOKEN_PER_MINUTE: int(600, 0),
   })
   .superRefine((value, ctx) => {
+    if (value.NODE_ENV === "production") {
+      const url = URL.canParse(value.CMS_PUBLIC_URL)
+        ? new URL(value.CMS_PUBLIC_URL)
+        : null;
+      // Login cookies are only marked Secure for an https URL.
+      if (url?.protocol === "http:" && !isLoopbackHost(url.hostname)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["CMS_PUBLIC_URL"],
+          message: "must use https:// in production, except for localhost",
+        });
+      }
+      if (value.PAYLOAD_DROP_DATABASE) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["PAYLOAD_DROP_DATABASE"],
+          message: "not allowed in production",
+        });
+      }
+    }
     if (value.MEDIA_STORAGE_BUCKET) {
       for (const key of [
         "MEDIA_STORAGE_ACCESS_KEY_ID",

@@ -27,7 +27,9 @@ export function buildAdminPreview(collection: string): GeneratePreviewURL {
     }
 
     const secrets = await getSiteSecrets(req.payload, siteId);
-    if (!secrets?.previewUrl || !secrets.previewSecret) return null;
+    if (!secrets?.active || !secrets.previewUrl || !secrets.previewSecret) {
+      return null;
+    }
 
     const slug = typeof doc.slug === "string" ? doc.slug : null;
     const token = createPreviewToken(
