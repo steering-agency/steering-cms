@@ -107,3 +107,22 @@ describe("media read access", () => {
     expect(mediaReadFor(token, false)).toEqual({ site: { equals: 10 } });
   });
 });
+
+describe("deactivated site", () => {
+  const token = { collection: "api-tokens", id: 1, site: 10, active: true };
+
+  it("refuses its API tokens outright rather than returning nothing", () => {
+    expect(readAccessFor(token, { siteActive: false })).toBe(false);
+    expect(readAccessFor(token, { drafts: true, siteActive: false })).toBe(
+      false,
+    );
+    expect(mediaReadFor(token, false, false)).toBe(false);
+  });
+
+  it("leaves admin users and public files alone", () => {
+    const superAdmin = { collection: "users", id: 1, role: "super-admin" };
+    expect(readAccessFor(superAdmin, { siteActive: false })).toBe(true);
+    expect(mediaReadFor(superAdmin, false, false)).toBe(true);
+    expect(mediaReadFor(null, true, false)).toBe(true);
+  });
+});

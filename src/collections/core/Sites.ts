@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { CollectionConfig, Field } from "payload";
 import { APIError } from "payload";
+import { tokenSiteIsActive } from "@/access/content";
 import { isSiteAdmin, isSuperAdmin, type AccessUser } from "@/access/roles";
 import { superAdminField } from "@/access/superAdminField";
 import { tokenSiteId } from "@/access/siteScope";
@@ -54,7 +55,10 @@ export const Sites: CollectionConfig = {
       if (!user || isInactive(user)) return false;
       if (isApiToken(user)) {
         const site = tokenSiteId(user);
-        return site === null ? false : { id: { equals: site } };
+        if (site === null) return false;
+        return tokenSiteIsActive(req).then((active) =>
+          active ? { id: { equals: site } } : false,
+        );
       }
       return isUser(user);
     },

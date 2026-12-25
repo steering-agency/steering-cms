@@ -62,7 +62,7 @@ export const previewContent: Endpoint = {
     if (!site) return unauthorized();
 
     const secrets = await getSiteSecrets(req.payload, site.id);
-    if (!secrets?.previewSecret) return unauthorized();
+    if (!secrets?.active || !secrets.previewSecret) return unauthorized();
 
     const claims = verifyPreviewToken(token, secrets.previewSecret);
     if (!claims) return unauthorized();
