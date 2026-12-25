@@ -124,9 +124,28 @@ describe("API token query caps", () => {
       expect(result.docs.length, query).toBe(100);
       expect(result.hasNextPage, query).toBe(true);
     }
-    const unpaginated = await list("pagination=false");
-    expect(unpaginated.docs.length).toBeLessThanOrEqual(100);
-    expect(unpaginated.totalDocs).toBe(PAGES);
+  });
+
+  it("returns the default 10 for pagination=false without a limit", async () => {
+    const result = await list("pagination=false");
+    expect(result.docs).toHaveLength(10);
+    expect(result.limit).toBe(10);
+    expect(result.totalDocs).toBe(PAGES);
+    expect(result.hasNextPage).toBe(true);
+  });
+
+  it("reaches every document by paging until hasNextPage is false", async () => {
+    const seen: number[] = [];
+    let page = 0;
+    let more = true;
+    while (more && page < 5) {
+      page += 1;
+      const result = await list(`limit=100&page=${page}`);
+      seen.push(...result.docs.map((doc) => doc.id));
+      more = result.hasNextPage;
+    }
+    expect(page).toBe(2);
+    expect(seen.sort()).toEqual([...pages].sort());
   });
 
   it("leaves smaller requests alone", async () => {

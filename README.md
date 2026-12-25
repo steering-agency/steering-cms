@@ -197,6 +197,19 @@ Example:
 GET /api/pages?where[slug][equals]=about&locale=fa&fallback-locale=none&depth=1
 ```
 
+### Query limits
+
+Requests made with an API token are capped. Admin users are not affected.
+
+| Request                                  | Result                             |
+| ---------------------------------------- | ---------------------------------- |
+| No `limit`                               | 10 items                           |
+| `limit` above 100, `limit=0` or negative | 100 items                          |
+| `pagination=false` without a `limit`     | 10 items, with pagination still on |
+| `depth` above 2                          | Depth 2                            |
+
+No request returns more than 100 items. To read a whole collection, request pages with `limit=100&page=<n>`, starting at 1, until `hasNextPage` is `false`.
+
 ### Preview
 
 1. The frontend `/api/preview?token=` verifies the token with `CMS_PREVIEW_SECRET`, enables draft mode, stores the token in an httpOnly Secure SameSite=Lax cookie, and redirects to its own route.
