@@ -115,7 +115,7 @@ Deploy the previous image and leave the schema as it is. Never run `migrate:down
 
 Back up the database first. Run `pnpm ops:preflight`; it lists every duplicate with the document IDs. Resolve them in the admin, then migrate. The migration never renames or deletes a document. It locks the content tables while it runs and gives up after 30 seconds if it cannot get the locks, so run it at a quiet time.
 
-If you roll back to the version before this one, it keeps working on the new schema, with two limits. It does not stop two drafts from taking one slug, and its Duplicate action keeps the slug. Publishing a second document with a live slug is still refused, but for a slug in another language the message is only `slug_key, _locale: Value must be unique`. Run `pnpm ops:preflight` after upgrading again and resolve what it reports.
+If you roll back to the version before this one, it keeps working on the new schema, with two limits: it does not stop two drafts from taking one slug, and its Duplicate action keeps the slug. In both versions, different languages may use the same slug, and two documents of a site cannot both be live with one slug in one language. The previous version checks only the language being edited, so for a clash in the other language its message is only `slug_key, _locale: Value must be unique`. Run `pnpm ops:preflight` after upgrading again and resolve what it reports.
 
 Direct SQL that changes publish status or a site bypasses the triggers that track live URLs. The preflight reports this and prints the statement that repairs it, for example `UPDATE pages_localized SET slug = slug;`.
 
