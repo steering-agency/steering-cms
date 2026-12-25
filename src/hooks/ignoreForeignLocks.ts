@@ -6,6 +6,7 @@ import type {
 import {
   canReachDocument,
   LOCKS_SLUG,
+  sameTransaction,
   type Lock,
 } from "@/access/lockedDocuments";
 import type { AccessUser } from "@/access/roles";
@@ -26,7 +27,7 @@ async function holderMayLock(
     depth: 0,
     disableErrors: true,
     overrideAccess: true,
-    req,
+    req: sameTransaction(req),
   });
   if (!holder) return false;
   return canReachDocument(
@@ -44,6 +45,9 @@ async function holderMayLock(
  *
  * Only those locks go. Setting `overrideLock` instead would also discard a real
  * lock on the same document, because Payload looks at the newest one only.
+ *
+ * This runs before access and validation. The removal is part of the operation's
+ * transaction, so a refused write leaves every lock in place.
  */
 export const ignoreForeignLocks: CollectionBeforeOperationHook = async ({
   args,
@@ -68,7 +72,7 @@ export const ignoreForeignLocks: CollectionBeforeOperationHook = async ({
     depth: 0,
     pagination: false,
     overrideAccess: true,
-    req,
+    req: sameTransaction(req),
   });
 
   const foreign: (number | string)[] = [];

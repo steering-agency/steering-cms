@@ -22,6 +22,7 @@ describe("edit locks", () => {
   let payload: Payload;
   let siteA: number;
   let siteB: number;
+  let apiKey: string;
   const ids = {} as Record<Person, number>;
   const tokens = {} as Record<Person, string>;
   let counter = 0;
@@ -172,6 +173,15 @@ describe("edit locks", () => {
       ).id;
     siteA = await site("a");
     siteB = await site("b");
+    apiKey = String(
+      (
+        await payload.create({
+          collection: "api-tokens",
+          data: { name: "Locks", site: siteA, enableAPIKey: true },
+          overrideAccess: true,
+        })
+      ).apiKey,
+    );
 
     const people: [Person, "super-admin" | "site-admin" | "site-editor"][] = [
       ["root", "super-admin"],
@@ -337,7 +347,12 @@ describe("edit locks", () => {
       await hold("a1", page);
       await hold("editorB", page);
       expect((await save("a2", page)).status).toBe(423);
-      expect(await holdersOf(page)).toEqual([ids.a1]);
+      // A refused write changes nothing, and the real holder is not blocked.
+      expect((await holdersOf(page)).sort()).toEqual(
+        [ids.a1, ids.editorB].sort(),
+      );
+      expect((await save("a1", page)).status).toBe(200);
+      expect(await locksOn(page)).toEqual([]);
     });
 
     it("lets an editor take over, then blocks the previous holder", async () => {
@@ -400,6 +415,117 @@ describe("edit locks", () => {
       };
       expect(body.docs.map((doc) => doc.id)).toEqual([free]);
       expect(body.errors.map((error) => error.id)).toEqual([held]);
+    });
+  });
+
+  // The hook that removes foreign locks runs before access and validation.
+  describe("requests around the lock check", () => {
+    it("leaves every lock in place when the write is refused", async () => {
+      const page = await newPage();
+      await hold("a1", page);
+      await hold("editorB", page);
+      for (const person of ["editorB", "adminB"] as const) {
+        expect(DENIED, person).toContain((await save(person, page)).status);
+      }
+      const byToken = await rest(`/api/pages/${page}?locale=fa`, {
+        apiKey,
+        method: "PATCH",
+        headers: json,
+        body: JSON.stringify({ title: "Token" }),
+      });
+      expect(byToken.status).toBe(403);
+      expect((await holdersOf(page)).sort()).toEqual(
+        [ids.a1, ids.editorB].sort(),
+      );
+
+      const invalid = await newPage();
+      await hold("editorB", invalid);
+      const rejected = await rest(`/api/pages/${invalid}?locale=fa`, {
+        token: tokens.a1,
+        method: "PATCH",
+        headers: json,
+        body: JSON.stringify({
+          seo: { canonicalUrl: "not-a-url" },
+          _status: "published",
+        }),
+      });
+      expect(rejected.status).toBe(400);
+      expect(await holdersOf(invalid)).toEqual([ids.editorB]);
+    });
+
+    it("cannot be used by an outsider to remove a real lock", async () => {
+      const page = await newPage();
+      await hold("a1", page);
+      const where = `/api/pages?where[id][equals]=${page}&locale=fa`;
+      for (const person of ["editorB", "adminB"] as const) {
+        await rest(where, {
+          token: tokens[person],
+          method: "PATCH",
+          headers: json,
+          body: JSON.stringify({ title: "Outsider", _status: "published" }),
+        });
+        await rest(where, { token: tokens[person], method: "DELETE" });
+      }
+      await rest(where, { apiKey, method: "DELETE" });
+      await rest(where, { method: "DELETE" });
+      expect(await holdersOf(page)).toEqual([ids.a1]);
+      expect((await save("a2", page)).status).toBe(423);
+    });
+
+    it("refuses API tokens and anonymous callers on the lock API", async () => {
+      const page = await newPage();
+      const lock = await hold("a1", page);
+      for (const caller of [{ apiKey }, {}]) {
+        for (const method of ["GET", "PATCH", "DELETE"]) {
+          const response = await rest(`/api/${LOCKS}/${lock}`, {
+            ...caller,
+            method,
+            headers: json,
+            body:
+              method === "PATCH"
+                ? JSON.stringify({
+                    user: { relationTo: "users", value: ids.a2 },
+                  })
+                : undefined,
+          });
+          expect(DENIED, method).toContain(response.status);
+        }
+      }
+      expect(await holdersOf(page)).toEqual([ids.a1]);
+    });
+
+    it("keeps the language fallback the caller asked for", async () => {
+      counter += 1;
+      const page = (
+        await payload.create({
+          collection: "pages",
+          locale: "fa",
+          data: {
+            title: "عنوان",
+            slug: `lock-${counter}-${suffix}`,
+            site: siteA,
+            seo: { metaTitle: "فقط فارسی" },
+            _status: "published",
+          },
+          overrideAccess: true,
+        })
+      ).id;
+      // Save Draft in the admin panel sends `fallback-locale=null`. A filled-in
+      // response would put the Persian text into the English form.
+      const response = await rest(
+        `/api/pages/${page}?locale=en&fallback-locale=null&depth=0`,
+        {
+          token: tokens.a1,
+          method: "PATCH",
+          headers: json,
+          body: JSON.stringify({ title: "English", _status: "published" }),
+        },
+      );
+      expect(response.status).toBe(200);
+      const { doc } = (await response.json()) as {
+        doc: { seo?: { metaTitle?: string | null } };
+      };
+      expect(doc.seo?.metaTitle ?? null).toBeNull();
     });
   });
 });

@@ -12,6 +12,15 @@ export type Lock = {
 };
 
 /**
+ * Lets a nested query join the running transaction without handing it the
+ * request: the Local API would overwrite that request's user, locale fallback
+ * and query while the operation is still using them.
+ */
+export const sameTransaction = (req: PayloadRequest) => ({
+  transactionID: req.transactionID,
+});
+
+/**
  * Whether `user` can reach a document, judged by that collection's own read
  * access, so site scoping and roles are not repeated here.
  */
@@ -23,7 +32,6 @@ export async function canReachDocument(
 ): Promise<boolean> {
   if (!isUser(user)) return false;
   if (isSuperAdmin(user)) return true;
-  // No `req` here: the Local API would overwrite `req.user` with `user`.
   const found = await req.payload.find({
     collection: collection as CollectionSlug,
     where: { id: { equals: id } },
@@ -32,6 +40,7 @@ export async function canReachDocument(
     disableErrors: true,
     depth: 0,
     limit: 1,
+    req: sameTransaction(req),
   });
   return found.docs.length > 0;
 }
@@ -46,7 +55,7 @@ async function canReachLockedDocument(
     depth: 0,
     disableErrors: true,
     overrideAccess: true,
-    req,
+    req: sameTransaction(req),
   })) as Lock | null;
   const documentId = extractID(lock?.document?.value);
   if (!lock?.document || documentId === null) return false;
@@ -100,7 +109,7 @@ export const lockedDocumentsAccess: {
       depth: 0,
       pagination: false,
       overrideAccess: true,
-      req,
+      req: sameTransaction(req),
     });
     const and: Where[] = [
       { "user.relationTo": { equals: "users" } },
