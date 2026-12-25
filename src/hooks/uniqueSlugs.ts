@@ -22,6 +22,9 @@ import { claimInBulkEdit, isBulkEdit, rejectWritten } from "./uniqueErrors";
 
 export type SlugCollection = "pages" | "posts" | "projects";
 
+/** Collections whose saves wait for each other, one site at a time. */
+type LockScope = SlugCollection | "redirects";
+
 type Claim = { site: number; locale: LocaleCode; slug: string };
 
 /** A document read with `locale: "all"`. */
@@ -159,7 +162,7 @@ const postgresCode = (error: unknown): unknown =>
  */
 async function lockScope(
   req: PayloadRequest,
-  collection: SlugCollection,
+  collection: LockScope,
   site: number,
 ): Promise<void> {
   const adapter = req.payload.db as unknown as PostgresAdapter;
@@ -195,21 +198,20 @@ async function lockScope(
   await db.execute(sql`SET LOCAL lock_timeout TO DEFAULT`);
 }
 
-export function uniqueSlugs(collection: SlugCollection): {
-  lock: CollectionBeforeValidateHook;
-  checkBeforeWrite: CollectionBeforeChangeHook;
-  checkAfterWrite: CollectionAfterChangeHook;
-} {
-  const lock: CollectionBeforeValidateHook = async ({
-    data,
-    originalDoc,
-    req,
-  }) => {
+/** Locks the site a document belongs to, or is moving to. */
+export const siteLock =
+  (collection: LockScope): CollectionBeforeValidateHook =>
+  async ({ data, originalDoc, req }) => {
     const site = siteID(data?.site ?? originalDoc?.site);
     if (site !== null) await lockScope(req, collection, site);
     return data;
   };
 
+export function uniqueSlugs(collection: SlugCollection): {
+  lock: CollectionBeforeValidateHook;
+  checkBeforeWrite: CollectionBeforeChangeHook;
+  checkAfterWrite: CollectionAfterChangeHook;
+} {
   /**
    * Refuses an update before it writes anything, naming the language. A
    * restored version is not covered: its other languages are not in `data`.
@@ -259,5 +261,5 @@ export function uniqueSlugs(collection: SlugCollection): {
     return doc;
   };
 
-  return { lock, checkBeforeWrite, checkAfterWrite };
+  return { lock: siteLock(collection), checkBeforeWrite, checkAfterWrite };
 }

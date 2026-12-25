@@ -127,7 +127,9 @@ Duplicating a document gives the copy a new slug such as `about-copy-7f3a`.
 
 A redirect's `from` path is unique within a site, whatever its locale setting.
 
-Saves to one collection of one site run one after another. A save that waits more than 10 seconds gets HTTP 409 and can be retried.
+Saves to one collection of one site, redirects included, run one after another. A save that waits more than 10 seconds gets HTTP 409 and can be retried.
+
+A bulk edit saves the documents that do not conflict and lists the others. If the database itself fails it part way, for example because direct SQL took the same value at that moment, the whole edit gets HTTP 409: check the documents before trying again.
 
 ## Tests
 

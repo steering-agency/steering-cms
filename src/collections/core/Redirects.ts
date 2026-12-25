@@ -17,7 +17,7 @@ import {
   trackBulkEdit,
   uniqueIndexError,
 } from "@/hooks/uniqueErrors";
-import { siteID } from "@/hooks/uniqueSlugs";
+import { siteID, siteLock } from "@/hooks/uniqueSlugs";
 
 const revalidation = enqueueRevalidation("redirects", { drafts: false });
 
@@ -44,6 +44,9 @@ export const Redirects: CollectionConfig = {
   access: makeContentAccess({ write: ["super-admin", "site-admin"] }),
   indexes: [{ fields: ["site", "from"], unique: true }],
   hooks: {
+    // Without it, a redirect created during a bulk edit fails the edit on the
+    // unique index instead of being refused for its one document.
+    beforeValidate: [siteLock("redirects")],
     beforeChange: [claimPath],
     afterChange: [revalidation.afterChange],
     afterDelete: [revalidation.afterDelete],
