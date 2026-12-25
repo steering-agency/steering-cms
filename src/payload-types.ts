@@ -316,6 +316,7 @@ export interface Page {
    * Lowercase Latin letters, digits and hyphens. Generated from the title when empty.
    */
   slug: string;
+  slugKey?: string | null;
   content?: {
     root: {
       type: string;
@@ -358,6 +359,7 @@ export interface Post {
    * Lowercase Latin letters, digits and hyphens. Generated from the title when empty.
    */
   slug: string;
+  slugKey?: string | null;
   excerpt?: string | null;
   featuredImage?: (number | null) | Media;
   content?: {
@@ -492,6 +494,7 @@ export interface Project {
    * Lowercase Latin letters, digits and hyphens. Generated from the title when empty.
    */
   slug: string;
+  slugKey?: string | null;
   summary: string;
   content?: {
     root: {
@@ -904,6 +907,7 @@ export interface PagesSelect<T extends boolean = true> {
   site?: T;
   title?: T;
   slug?: T;
+  slugKey?: T;
   content?: T;
   seo?:
     | T
@@ -927,6 +931,7 @@ export interface PostsSelect<T extends boolean = true> {
   site?: T;
   title?: T;
   slug?: T;
+  slugKey?: T;
   excerpt?: T;
   featuredImage?: T;
   content?: T;
@@ -1041,6 +1046,7 @@ export interface ProjectsSelect<T extends boolean = true> {
   site?: T;
   title?: T;
   slug?: T;
+  slugKey?: T;
   summary?: T;
   content?: T;
   location?: T;

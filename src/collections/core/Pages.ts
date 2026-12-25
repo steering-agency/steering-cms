@@ -2,12 +2,19 @@ import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { publishedAtField } from "@/fields/publishedAt";
 import { seoField } from "@/fields/seo";
-import { slugField } from "@/fields/slug";
+import { slugField, slugKeyField } from "@/fields/slug";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
+import {
+  abortOnConflict,
+  trackBulkEdit,
+  uniqueIndexError,
+} from "@/hooks/uniqueErrors";
+import { uniqueSlugs } from "@/hooks/uniqueSlugs";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { buildAdminPreview } from "@/lib/preview/adminPreview";
 
 const revalidation = enqueueRevalidation("pages", { drafts: true });
+const slugs = uniqueSlugs("pages");
 
 export const Pages: CollectionConfig = {
   slug: "pages",
@@ -20,14 +27,18 @@ export const Pages: CollectionConfig = {
   access: makeContentAccess({ drafts: true }),
   versions: { drafts: true, maxPerDoc: 50 },
   hooks: {
-    beforeOperation: [forcePublishedForTokens],
-    beforeChange: [revalidation.beforeChange],
-    afterChange: [revalidation.afterChange],
+    beforeOperation: [forcePublishedForTokens, trackBulkEdit],
+    beforeValidate: [slugs.lock],
+    beforeChange: [slugs.checkBeforeWrite, revalidation.beforeChange],
+    afterChange: [slugs.checkAfterWrite, revalidation.afterChange],
     afterDelete: [revalidation.afterDelete],
+    afterOperation: [abortOnConflict],
+    afterError: [uniqueIndexError],
   },
   fields: [
     { name: "title", type: "text", localized: true, required: true },
     slugField({ collection: "pages" }),
+    slugKeyField,
     { name: "content", type: "richText", localized: true },
     seoField,
     publishedAtField,

@@ -1,22 +1,55 @@
-import type { CollectionConfig, TextFieldSingleValidation } from "payload";
+import {
+  ValidationError,
+  type CollectionBeforeChangeHook,
+  type CollectionConfig,
+  type TextFieldSingleValidation,
+} from "payload";
 import { makeContentAccess } from "@/access/content";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { extractID } from "@/lib/extractID";
 import { trimSpaces, validateLink } from "@/lib/linkPolicy";
 import { LOCALE_CODES } from "@/lib/locales";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
+import {
+  REDIRECT_TAKEN,
+  abortOnConflict,
+  claimInBulkEdit,
+  trackBulkEdit,
+  uniqueIndexError,
+} from "@/hooks/uniqueErrors";
+import { siteID } from "@/hooks/uniqueSlugs";
 
 const revalidation = enqueueRevalidation("redirects", { drafts: false });
+
+/** The validator looks at stored redirects; this covers one bulk edit's own. */
+const claimPath: CollectionBeforeChangeHook = ({ data, originalDoc, req }) => {
+  const id = originalDoc?.id as number | undefined;
+  const site = siteID(data.site ?? originalDoc?.site);
+  const from = data.from ?? originalDoc?.from;
+  if (id === undefined || site === null) return data;
+  if (!claimInBulkEdit(req, [`redirects:${site}:${from}`], id)) {
+    throw new ValidationError({
+      collection: "redirects",
+      id,
+      errors: [{ path: "from", message: REDIRECT_TAKEN }],
+    });
+  }
+  return data;
+};
 
 export const Redirects: CollectionConfig = {
   slug: "redirects",
   labels: { singular: "Redirect", plural: "Redirects" },
   admin: { useAsTitle: "from", defaultColumns: ["from", "to", "type"] },
   access: makeContentAccess({ write: ["super-admin", "site-admin"] }),
+  indexes: [{ fields: ["site", "from"], unique: true }],
   hooks: {
+    beforeChange: [claimPath],
     afterChange: [revalidation.afterChange],
     afterDelete: [revalidation.afterDelete],
-    beforeOperation: [forcePublishedForTokens],
+    beforeOperation: [forcePublishedForTokens, trackBulkEdit],
+    afterOperation: [abortOnConflict],
+    afterError: [uniqueIndexError],
   },
   fields: [
     {
@@ -45,9 +78,7 @@ export const Redirects: CollectionConfig = {
           req,
           overrideAccess: true,
         });
-        return existing.totalDocs > 0
-          ? "A redirect from this path already exists."
-          : true;
+        return existing.totalDocs > 0 ? REDIRECT_TAKEN : true;
       }) satisfies TextFieldSingleValidation,
     },
     {
