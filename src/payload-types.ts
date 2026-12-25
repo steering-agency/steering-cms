@@ -182,7 +182,7 @@ export interface Site {
    */
   revalidateUrl?: string | null;
   /**
-   * HMAC secret for revalidation webhooks. Generated automatically; clear the field and save to rotate it.
+   * HMAC secret for revalidation webhooks. Generated automatically; clear the field and save to rotate it. A manual value needs at least 32 characters.
    */
   revalidateSecret?: string | null;
   /**
@@ -190,7 +190,7 @@ export interface Site {
    */
   previewUrl?: string | null;
   /**
-   * HMAC secret for preview tokens. Generated automatically; clear the field and save to rotate it.
+   * HMAC secret for preview tokens. Generated automatically; clear the field and save to rotate it. A manual value needs at least 32 characters.
    */
   previewSecret?: string | null;
   updatedAt: string;
