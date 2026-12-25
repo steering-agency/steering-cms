@@ -1,6 +1,7 @@
 import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
+import { validateLink } from "@/lib/linkPolicy";
 
 const revalidation = enqueueRevalidation("site-settings", { drafts: false });
 
@@ -37,7 +38,12 @@ export const SiteSettings: CollectionConfig = {
             { label: "Website", value: "website" },
           ],
         },
-        { name: "url", type: "text", required: true },
+        {
+          name: "url",
+          type: "text",
+          required: true,
+          validate: (value: string | null | undefined) => validateLink(value),
+        },
       ],
     },
   ],
