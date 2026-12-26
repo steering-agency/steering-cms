@@ -33,7 +33,8 @@ RUN apk add --no-cache age \
   && pg_dump --version | grep -q ' 16\.'
 COPY . .
 # A new named volume copies this ownership, whichever image mounts it first.
-RUN mkdir -p /app/media /app/backups && chown node:node /app/media /app/backups
+RUN mkdir -p /app/media /app/backups /app/offsite \
+  && chown node:node /app/media /app/backups /app/offsite
 ENV NODE_ENV=production
 USER node
 CMD ["pnpm", "migrate"]

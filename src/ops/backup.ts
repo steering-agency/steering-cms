@@ -1,8 +1,16 @@
 /**
  * Backs up the database and the media it names, as one set in BACKUP_DIR.
  *
- *   pnpm ops:backup           a scheduled backup
- *   pnpm ops:backup upgrade   the same, marked as made before an upgrade
+ *   pnpm ops:backup                 a scheduled backup
+ *   pnpm ops:backup upgrade         the same, marked as made before an upgrade
+ *   pnpm ops:backup upgraded        records that the upgrade succeeded
+ *   pnpm ops:backup status [dir]    fails unless the newest verified off-host
+ *                                   set is at most 13 hours old
+ *   pnpm ops:backup prune           deletes the sets retention no longer keeps
+ *
+ * With BACKUP_AGE_RECIPIENT set, the set is encrypted and the plain folder is
+ * removed. With BACKUP_COPY_DIR set too, the encrypted set is copied there and
+ * the copy read back. A set that is not encrypted must not leave the host.
  *
  * The dump, the row counts and the list of files all come from one database
  * snapshot, so editing can go on. A file that is missing, or that changed after
@@ -13,7 +21,15 @@
  */
 import { createHash } from "node:crypto";
 import { createWriteStream, readFileSync } from "node:fs";
-import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -21,6 +37,7 @@ import { getPayload } from "payload";
 import { env } from "../env";
 import { HOLD_KEY } from "../lib/outboundHold";
 import config from "../payload.config";
+import { copySealed, listSets, RECORD, seal, SEALED } from "./lib/archive";
 import {
   DUMP_FILE,
   FORMAT,
@@ -48,8 +65,13 @@ import {
   TABLES_SQL,
   toolVersion,
 } from "./lib/pgTools";
+import { setsToDelete, STALE_HOURS } from "./lib/retention";
 
-const USAGE = "Usage: pnpm ops:backup [upgrade]";
+const USAGE =
+  "Usage: pnpm ops:backup [upgrade | upgraded | status [dir] | prune]";
+/** Whether the last backup succeeded; pruning needs to know. */
+const LAST_RUN = ".last-run.json";
+const UPGRADES = ".upgrades.json";
 const BACKUP_LOCK_KEY = 4_206_202;
 const ATTEMPTS = 2;
 const RETRY_PAUSE_MS = 2000;
@@ -336,24 +358,59 @@ async function writeSet(
   return manifest;
 }
 
-/** Folders left by backups that were killed. Only one backup runs at a time. */
+/**
+ * What killed backups left behind. Only one backup runs at a time. A plain
+ * folder whose encrypted set exists and verifies is left over too.
+ */
 async function removeUnfinished(directory: string): Promise<void> {
-  for (const entry of await readdir(directory)) {
-    const base = entry.replace(new RegExp(`\\${PARTIAL}$`), "");
-    const ours = NAME_PATTERN.exec(base)?.[1] === env.CMS_INSTANCE_ID;
-    if (entry.endsWith(PARTIAL) && ours) {
-      log(`Removing an unfinished backup: ${entry}`);
-      await rm(path.join(directory, entry), { recursive: true, force: true });
+  const ours = (name: string) =>
+    NAME_PATTERN.exec(name)?.[1] === env.CMS_INSTANCE_ID;
+  const entries = await readdir(directory);
+  for (const entry of entries) {
+    if (!entry.endsWith(PARTIAL)) continue;
+    let base = entry.slice(0, -PARTIAL.length);
+    if (base.endsWith(RECORD)) base = base.slice(0, -RECORD.length);
+    if (base.endsWith(SEALED)) base = base.slice(0, -SEALED.length);
+    if (!ours(base)) continue;
+    log(`Removing an unfinished backup: ${entry}`);
+    await rm(path.join(directory, entry), { recursive: true, force: true });
+  }
+  if (!env.BACKUP_AGE_RECIPIENT) return;
+  const sets = await listSets(directory, env.CMS_INSTANCE_ID);
+  for (const set of sets) {
+    const sealedToo = sets.some(
+      (other) => other.sealed && other.verified && other.name === set.name,
+    );
+    if (!set.sealed && sealedToo) {
+      await rm(path.join(directory, set.name), {
+        recursive: true,
+        force: true,
+      });
     }
   }
 }
 
-const [word, ...extra] = process.argv.slice(2);
-if (extra.length || (word !== undefined && word !== "upgrade")) fail(USAGE);
-const label: Label = word === "upgrade" ? "upgrade" : "scheduled";
+async function readJson<T>(file: string): Promise<T | null> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as T;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
 
-try {
-  const directory = path.resolve(env.BACKUP_DIR);
+async function writeJson(file: string, value: unknown): Promise<void> {
+  await writeFile(`${file}${PARTIAL}`, `${JSON.stringify(value)}\n`);
+  await rename(`${file}${PARTIAL}`, file);
+}
+
+const record = (directory: string, ok: boolean) =>
+  writeJson(path.join(directory, LAST_RUN), {
+    at: new Date().toISOString(),
+    ok,
+  });
+
+async function backup(label: Label, directory: string): Promise<void> {
   const store = configuredStore(env);
   const payload = await getPayload({ config, disableOnInit: true });
   const { pool } = payload.db as unknown as { pool: Pool };
@@ -366,6 +423,8 @@ try {
   if (locked.rows[0]?.ok !== true) fail("Another backup is running.");
 
   await mkdir(directory, { recursive: true, mode: 0o700 });
+  // Until this run ends well, it counts as failed, also if it is killed.
+  await record(directory, false);
   await removeUnfinished(directory);
 
   const suffix = setName(env.CMS_INSTANCE_ID, new Date());
@@ -390,7 +449,8 @@ try {
       await sleep(RETRY_PAUSE_MS);
     }
   }
-  await rename(working, path.join(directory, manifest.name));
+  const folder = path.join(directory, manifest.name);
+  await rename(working, folder);
   const bytes = manifest.media.reduce(
     (total, file) => total + file.size,
     manifest.database.size,
@@ -398,6 +458,94 @@ try {
   log(
     `Verified set ${manifest.name}: ${Object.keys(manifest.tables).length} tables, ${manifest.media.length} media files, ${bytes} bytes.`,
   );
+
+  if (!env.BACKUP_AGE_RECIPIENT) {
+    log("Not encrypted: set BACKUP_AGE_RECIPIENT before it leaves the host.");
+  } else {
+    const sealed = await seal(
+      folder,
+      directory,
+      env.BACKUP_AGE_RECIPIENT,
+      manifest,
+    );
+    await rm(folder, { recursive: true, force: true });
+    log(`Encrypted as ${path.basename(sealed)}.`);
+    if (env.BACKUP_COPY_DIR) {
+      await copySealed(sealed, path.resolve(env.BACKUP_COPY_DIR));
+      log(`Copied to ${env.BACKUP_COPY_DIR} and read back.`);
+    }
+  }
+  await record(directory, true);
+}
+
+/** Only encrypted sets count: nothing else may be off the host. */
+async function status(directory: string): Promise<void> {
+  const newest = (await listSets(directory, env.CMS_INSTANCE_ID))
+    .filter((set) => set.sealed && set.verified)
+    .sort((a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt))[0];
+  if (!newest) fail(`No verified off-host set in ${directory}.`);
+  const hours = (Date.now() - Date.parse(newest.takenAt)) / 3_600_000;
+  const age = `The newest verified off-host set, ${newest.name}, is ${hours.toFixed(1)} hours old.`;
+  if (hours > STALE_HOURS) {
+    fail(`${age} The limit is ${STALE_HOURS} hours.`);
+  }
+  log(age);
+}
+
+async function prune(directory: string): Promise<void> {
+  const last = await readJson<{ ok: boolean }>(path.join(directory, LAST_RUN));
+  if (!last?.ok) {
+    fail("The last backup did not succeed, so nothing is deleted.");
+  }
+  const confirmed =
+    (await readJson<string[]>(path.join(directory, UPGRADES))) ?? [];
+  const copies = env.BACKUP_COPY_DIR ? [path.resolve(env.BACKUP_COPY_DIR)] : [];
+  for (const folder of [directory, ...copies]) {
+    const sets = await listSets(folder, env.CMS_INSTANCE_ID);
+    for (const set of sets.filter((entry) => !entry.verified)) {
+      log(`Kept, but it does not verify: ${set.name} (${set.problem})`);
+    }
+    const unwanted = new Set(setsToDelete(sets, confirmed, new Date()));
+    for (const set of sets) {
+      if (!set.verified || !unwanted.has(set.name)) continue;
+      for (const file of set.paths) {
+        await rm(file, { recursive: true, force: true });
+      }
+      log(`Deleted ${set.name} from ${folder}.`);
+    }
+    log(`${folder}: ${sets.length - unwanted.size} set(s) kept.`);
+  }
+}
+
+/** The newest upgrade backup belongs to the upgrade that just succeeded. */
+async function upgraded(directory: string): Promise<void> {
+  const newest = (await listSets(directory, env.CMS_INSTANCE_ID))
+    .filter((set) => set.verified && set.label === "upgrade")
+    .sort((a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt))[0];
+  if (!newest) {
+    fail("No upgrade backup found. Make one before every upgrade.");
+  }
+  const file = path.join(directory, UPGRADES);
+  const confirmed = (await readJson<string[]>(file)) ?? [];
+  await writeJson(file, [...new Set([...confirmed, newest.name])]);
+  log(`Recorded: the upgrade after ${newest.name} succeeded.`);
+}
+
+const [command, argument, ...extra] = process.argv.slice(2);
+const takesArgument = command === "status";
+if (extra.length || (argument !== undefined && !takesArgument)) fail(USAGE);
+const directory = path.resolve(env.BACKUP_DIR);
+
+try {
+  if (command === undefined) await backup("scheduled", directory);
+  else if (command === "upgrade") await backup("upgrade", directory);
+  else if (command === "upgraded") await upgraded(directory);
+  else if (command === "prune") await prune(directory);
+  else if (command === "status") {
+    const where = argument ?? env.BACKUP_COPY_DIR;
+    if (!where) fail("Set BACKUP_COPY_DIR, or name the off-host folder.");
+    await status(path.resolve(where));
+  } else fail(USAGE);
 } catch (error) {
   fail(
     `Backup failed. ${error instanceof Error ? error.message : "Unknown error."}`,

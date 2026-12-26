@@ -73,9 +73,15 @@ services:
       MEDIA_STORAGE_FORCE_PATH_STYLE: ${MEDIA_STORAGE_FORCE_PATH_STYLE:-false}
       MEDIA_STORAGE_PREFIX: ${MEDIA_STORAGE_PREFIX:-}
       BACKUP_DIR: /app/backups
+      # With a public key, sets are encrypted. With BACKUP_OFFSITE_PATH too, a
+      # folder of another machine or service mounted on this host, they are
+      # copied there. It must be writable by user 1000.
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_COPY_DIR: ${BACKUP_OFFSITE_PATH:+/app/offsite}
     volumes:
       - media_data:/app/media
       - backup_data:/app/backups
+      - ${BACKUP_OFFSITE_PATH:-backup_offsite}:/app/offsite
     networks:
       - internal
       - edge
@@ -122,3 +128,4 @@ volumes:
   postgres_data:
   media_data:
   backup_data:
+  backup_offsite:

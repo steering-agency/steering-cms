@@ -2,6 +2,7 @@
  * Restores a backup set into an empty database and empty media storage.
  *
  *   pnpm ops:restore <set folder>
+ *   pnpm ops:restore <set>.tar.age identity=<key file>
  *
  * Nothing is written until every byte of the set has been checked, this
  * installation has the PAYLOAD_SECRET the set was made with, and the target is
@@ -15,6 +16,7 @@
  * `payload run` ends with exit code 0, so every failure here exits itself.
  */
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { appendFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -22,6 +24,7 @@ import { pipeline } from "node:stream/promises";
 import { env } from "../env";
 import { HOLD_KEY, HOLD_SQL } from "../lib/outboundHold";
 import { migrations } from "../migrations/index";
+import { checkSealed, RECORD, SEALED, unseal } from "./lib/archive";
 import {
   DUMP_FILE,
   MEDIA_FOLDER,
@@ -44,7 +47,7 @@ import {
   type Database,
 } from "./lib/pgTools";
 
-const USAGE = "Usage: pnpm ops:restore <set folder>";
+const USAGE = "Usage: pnpm ops:restore <set> [identity=<key file>]";
 
 process.umask(0o077);
 
@@ -225,14 +228,37 @@ END
 $restore_checks$;`;
 }
 
-const [setFolder, ...extra] = process.argv.slice(2);
-if (!setFolder || extra.length) fail(USAGE);
+/** The folder of the set, decrypted first if it is encrypted. */
+async function setFolder(
+  source: string,
+  identity: string | undefined,
+  work: string,
+): Promise<string> {
+  if (!source.endsWith(SEALED)) return source;
+  if (!identity) {
+    throw new Error("This set is encrypted. Give identity=<key file>.");
+  }
+  if (existsSync(`${source}${RECORD}`)) await checkSealed(source);
+  log("Decrypting.");
+  return unseal(source, identity, work);
+}
+
+const [source, option, ...extra] = process.argv.slice(2);
+const identity = option?.startsWith("identity=")
+  ? option.slice("identity=".length)
+  : undefined;
+if (!source || extra.length || (option !== undefined && !identity)) fail(USAGE);
 
 let work: string | undefined;
 try {
-  const folder = path.resolve(setFolder);
   const store = configuredStore(env);
   const db = database(env.DATABASE_URI);
+  work = await mkdtemp(path.join(tmpdir(), "cms-restore-"));
+  const folder = await setFolder(
+    path.resolve(source),
+    identity && path.resolve(identity),
+    work,
+  );
 
   log("Checking every file of the set.");
   const manifest = await verifySet(folder);
@@ -250,7 +276,6 @@ try {
   const missing = await checkTargetMedia(store, manifest);
 
   // Converted before anything is written, so a bad dump changes nothing.
-  work = await mkdtemp(path.join(tmpdir(), "cms-restore-"));
   const sql = path.join(work, "restore.sql");
   await dumpToSql(path.join(folder, DUMP_FILE), sql);
   await appendFile(sql, `\n${HOLD_SQL}\n${checks(manifest)}\n`);

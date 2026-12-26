@@ -81,6 +81,17 @@ const schema = z
       (v) => (v === "" ? undefined : v),
       z.string().default("backups"),
     ),
+    // An `age` public key, classic or post-quantum. Backup sets are encrypted
+    // to it.
+    BACKUP_AGE_RECIPIENT: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z
+        .string()
+        .regex(/^age1[0-9a-z]{58,}$/, "expected an age public key (age1…)")
+        .optional(),
+    ),
+    // Where encrypted sets are copied to: storage off this host.
+    BACKUP_COPY_DIR: optionalString,
     // The commit an image was built from, noted in each backup.
     APP_REVISION: optionalString,
     PREVIEW_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(600),
@@ -154,6 +165,14 @@ const schema = z
           message: `required when ${given.join(", ")} is set`,
         });
       }
+    }
+    if (value.BACKUP_COPY_DIR && !value.BACKUP_AGE_RECIPIENT) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["BACKUP_AGE_RECIPIENT"],
+        message:
+          "required with BACKUP_COPY_DIR: only encrypted sets are copied",
+      });
     }
     for (const key of value.CMS_EXTENSIONS) {
       if (!(EXTENSION_KEYS as readonly string[]).includes(key)) {

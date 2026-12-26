@@ -121,6 +121,37 @@ describe("media storage settings", () => {
   });
 });
 
+describe("backup settings", () => {
+  const recipient = `age1${"q".repeat(58)}`;
+  const parse = (values: Record<string, string>) => () =>
+    parseEnv({ ...base, ...values });
+
+  it("accepts a public key, and a copy folder with one", () => {
+    expect(parse({ BACKUP_AGE_RECIPIENT: recipient })).not.toThrow();
+    // Newer `age-keygen` releases make longer, post-quantum keys.
+    expect(
+      parse({ BACKUP_AGE_RECIPIENT: `age1pq1${"q".repeat(1952)}` }),
+    ).not.toThrow();
+    expect(
+      parse({ BACKUP_AGE_RECIPIENT: recipient, BACKUP_COPY_DIR: "/offsite" }),
+    ).not.toThrow();
+  });
+
+  it("refuses to copy sets that would not be encrypted", () => {
+    expect(parse({ BACKUP_COPY_DIR: "/offsite" })).toThrow(
+      /BACKUP_AGE_RECIPIENT/,
+    );
+  });
+
+  it("refuses a private key or anything else where the public key goes", () => {
+    for (const value of ["AGE-SECRET-KEY-1QQQ", "age1short", "ssh-ed25519 A"]) {
+      expect(parse({ BACKUP_AGE_RECIPIENT: value }), value).toThrow(
+        /BACKUP_AGE_RECIPIENT/,
+      );
+    }
+  });
+});
+
 describe("login cookie", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
