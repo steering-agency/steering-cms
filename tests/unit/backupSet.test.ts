@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { checkIdentity } from "@/ops/lib/archive";
+import { checkIdentity, copySealed } from "@/ops/lib/archive";
 import {
   assertSafeKey,
   FORMAT,
@@ -213,5 +213,38 @@ describe("a set", () => {
         checkIdentity(manifest, `/x/${NAME}`, { ...record, ...change }),
       ).toThrow(/record beside the set/);
     }
+  });
+});
+
+describe("the record beside an encrypted set", () => {
+  it("is copied with its own fields only, whatever else it holds", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "cms-record-"));
+    folders.push(root);
+    const file = path.join(root, `${NAME}.tar.age`);
+    writeFileSync(file, "sealed");
+    const record = {
+      name: NAME,
+      takenAt: "2026-03-04T05:06:07.000Z",
+      label: "scheduled",
+      size: 6,
+      sha256: sha256("sealed"),
+    };
+    writeFileSync(
+      `${file}.json`,
+      JSON.stringify({
+        ...record,
+        media: [{ key: "private-name.jpg" }],
+        tables: { media: { rows: 1 } },
+        settings: { bucket: "private-bucket" },
+        secretFingerprint: "0".repeat(64),
+      }),
+    );
+    const copies = path.join(root, "copies");
+    await copySealed(file, copies);
+    expect(
+      JSON.parse(
+        readFileSync(path.join(copies, `${NAME}.tar.age.json`), "utf8"),
+      ),
+    ).toEqual(record);
   });
 });

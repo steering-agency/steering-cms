@@ -3,11 +3,12 @@
  * folder, encrypted with `age` to a public key, with a small record beside it.
  *
  *   <name>.tar.age        the encrypted set
- *   <name>.tar.age.json   its time, label, size and checksum
+ *   <name>.tar.age.json   its name, time, label, size and checksum
  *
  * The host holds only the public key, so it cannot read its own old sets.
  * `age` shows that a set is undamaged, not who made it: a restore checks that
- * with `manifest.hmac`, inside the set. The record is not authenticated, so
+ * with `manifest.hmac`, inside the set. The record is not encrypted: it says
+ * nothing about what is inside the set. It is not authenticated either, so
  * protect the folder the sets are kept in.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -104,7 +105,15 @@ export async function seal(
   return file;
 }
 
-async function writeRecord(file: string, record: SetRecord): Promise<void> {
+/**
+ * The record lies in plain text beside the set and leaves the host with it. Its
+ * fields are picked one by one: what is passed in may hold much more.
+ */
+async function writeRecord(
+  file: string,
+  { name, takenAt, label, size, sha256 }: SetRecord,
+): Promise<void> {
+  const record: SetRecord = { name, takenAt, label, size, sha256 };
   const target = `${file}${RECORD}`;
   await writeFile(`${target}${PARTIAL}`, `${JSON.stringify(record)}\n`);
   await rename(`${target}${PARTIAL}`, target);

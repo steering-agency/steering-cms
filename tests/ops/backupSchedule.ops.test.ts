@@ -121,6 +121,22 @@ describe("encrypted backups", () => {
     }
   });
 
+  it("keep nothing about the content in the record beside a set", () => {
+    const [name] = sealed(offsite);
+    for (const folder of [directory, offsite]) {
+      const text = readFileSync(path.join(folder, `${name}.json`), "utf8");
+      // Exactly these: no file, table or bucket name and no fingerprint.
+      expect(Object.keys(JSON.parse(text) as object).sort()).toEqual([
+        "label",
+        "name",
+        "sha256",
+        "size",
+        "takenAt",
+      ]);
+      expect(text).not.toMatch(/photo|payload|media|secret|migration/i);
+    }
+  });
+
   it("restore with the private key", async () => {
     const target = emptyTarget();
     const [name] = sealed(offsite);

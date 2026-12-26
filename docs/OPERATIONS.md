@@ -103,6 +103,8 @@ Sets have format 2. A restore refuses any other format before writing anything, 
 
    With the public key, sets are encrypted and the plain copy is removed. With the folder too, the encrypted set is copied there and read back. Without a public key, a set stays a plain folder and must not leave the server.
 
+   Beside each encrypted set, `<set>.tar.age.json` holds, in plain text, only its name, time, label (`scheduled` or `upgrade`), size and checksum. Keep the two files together, under their own names. The name contains `CMS_INSTANCE_ID` and can be read by anyone who sees the folder, so do not put a customer's name or other sensitive information in that setting.
+
 3. Run it every 12 hours, and check it from your monitoring. For example, in cron:
 
    ```
