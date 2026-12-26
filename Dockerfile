@@ -36,6 +36,15 @@ COPY . .
 RUN mkdir -p /app/media /app/backups /app/offsite \
   && chown node:node /app/media /app/backups /app/offsite
 ENV NODE_ENV=production
+# What this image is. A backup records both.
+ARG APP_VERSION=dev
+ARG VCS_REF=unknown
+ARG SOURCE_URL=https://github.com/steering-agency/steering-cms
+ENV APP_VERSION=$APP_VERSION
+ENV APP_REVISION=$VCS_REF
+LABEL org.opencontainers.image.source=$SOURCE_URL
+LABEL org.opencontainers.image.version=$APP_VERSION
+LABEL org.opencontainers.image.revision=$VCS_REF
 USER node
 CMD ["pnpm", "migrate"]
 
@@ -47,6 +56,7 @@ ARG APP_VERSION=dev
 ENV APP_VERSION=$APP_VERSION
 ARG SOURCE_URL=https://github.com/steering-agency/steering-cms
 ARG VCS_REF=unknown
+ENV APP_REVISION=$VCS_REF
 LABEL org.opencontainers.image.source=$SOURCE_URL
 LABEL org.opencontainers.image.version=$APP_VERSION
 LABEL org.opencontainers.image.revision=$VCS_REF

@@ -1,8 +1,19 @@
 name: steering-cms
 
+# Job settings, the same for every service that loads the CMS.
+x-job-settings: &job-settings
+  CMS_JOBS_AUTORUN: ${CMS_JOBS_AUTORUN:-true}
+  CMS_JOBS_KEEP_SUCCEEDED_DAYS: ${CMS_JOBS_KEEP_SUCCEEDED_DAYS:-30}
+  CMS_JOBS_KEEP_FAILED_DAYS: ${CMS_JOBS_KEEP_FAILED_DAYS:-90}
+  WEBHOOK_TIMEOUT_MS: ${WEBHOOK_TIMEOUT_MS:-5000}
+
+x-build-args: &build-args
+  APP_VERSION: ${APP_VERSION:-dev}
+  VCS_REF: ${VCS_REF:-unknown}
+
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     restart: unless-stopped
     mem_limit: 1g
     environment:
@@ -24,6 +35,7 @@ services:
     build:
       context: .
       target: migrate
+      args: *build-args
     image: ghcr.io/steering-agency/steering-cms-migrate:${CMS_TAG:-dev}
     restart: "no"
     mem_limit: 512m
@@ -31,6 +43,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      <<: *job-settings
       NODE_ENV: production
       DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
       PAYLOAD_SECRET: ${PAYLOAD_SECRET:?}
@@ -38,7 +51,6 @@ services:
       CMS_INSTANCE_ID: ${CMS_INSTANCE_ID:-local}
       CMS_EXTENSIONS: ${CMS_EXTENSIONS:-}
       CMS_CORS_ORIGINS: ${CMS_CORS_ORIGINS:-}
-      CMS_JOBS_AUTORUN: ${CMS_JOBS_AUTORUN:-true}
     networks:
       - internal
 
@@ -50,6 +62,7 @@ services:
     build:
       context: .
       target: migrate
+      args: *build-args
     image: ghcr.io/steering-agency/steering-cms-migrate:${CMS_TAG:-dev}
     profiles: ["ops"]
     restart: "no"
@@ -58,6 +71,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      <<: *job-settings
       NODE_ENV: production
       DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
       PAYLOAD_SECRET: ${PAYLOAD_SECRET:?}
@@ -90,6 +104,7 @@ services:
     build:
       context: .
       target: runtime
+      args: *build-args
     image: ghcr.io/steering-agency/steering-cms:${CMS_TAG:-dev}
     restart: unless-stopped
     mem_limit: 768m
@@ -99,8 +114,10 @@ services:
     env_file:
       - .env
     environment:
+      <<: *job-settings
       DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
       NODE_ENV: production
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:?make one with openssl rand -base64 32}
     volumes:
       # Local-disk uploads. Unused when MEDIA_STORAGE_BUCKET is set.
       - media_data:/app/media

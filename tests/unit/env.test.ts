@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseEnv } from "@/env";
+import { parseEnv, serverKeyProblem } from "@/env";
 
 const base = {
   PAYLOAD_SECRET: "x".repeat(40),
@@ -149,6 +149,37 @@ describe("backup settings", () => {
         /BACKUP_AGE_RECIPIENT/,
       );
     }
+  });
+});
+
+describe("server action key", () => {
+  const check = (key?: string, mode = "production") =>
+    serverKeyProblem({
+      NODE_ENV: mode,
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: key,
+    });
+
+  it("accepts a base64 AES key of each length", () => {
+    for (const bytes of [16, 24, 32]) {
+      expect(check(Buffer.alloc(bytes, 7).toString("base64"))).toBeNull();
+    }
+  });
+
+  it("refuses a missing or unusable key in production", () => {
+    for (const key of [
+      undefined,
+      "",
+      "not base64!",
+      Buffer.alloc(8).toString("base64"),
+      Buffer.alloc(33).toString("base64"),
+    ]) {
+      expect(check(key), String(key)).toContain("openssl rand -base64 32");
+    }
+  });
+
+  it("asks for none outside production", () => {
+    expect(check(undefined, "development")).toBeNull();
+    expect(check(undefined, "test")).toBeNull();
   });
 });
 

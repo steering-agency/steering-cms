@@ -1,33 +1,90 @@
-# Copy-ready nav-os service pair for one tenant. Nothing in nav-os is changed here.
+# Copy-ready nav-os services for one tenant. Nothing in nav-os is changed here.
 #
 # nav-os follow-ups (a separate nav-os unit, not done in this repo):
 # - add role and db cms_<tenant> to infra/compose/postgres/init/01-provision.sh
 # - add the secret names to infra/env-refs/secrets.md and to Infisical
-# - add CMS_<TENANT>_TAG to /opt/steering/state/versions.env
-# - optionally add a MinIO bucket, policy and public media route
+# - add the two image digests to /opt/steering/state/versions.env
+# - optionally add a MinIO bucket, its three keys and a public media route
 #
-# Replace <tenant> and <cms-host> before use.
+# Replace <tenant>, <TENANT> and <cms-host> before use. Installing, upgrading,
+# backing up and restoring: docs/OPERATIONS.md.
+#
+# Images are pinned by digest, the runtime and migrate image of one release
+# together. The versions in their labels must match.
+#
+# The backup settings are required: nothing starts without them.
+#
+# Secrets to keep outside this host, in two places: PAYLOAD_SECRET (its exact
+# value is needed to restore) and the backup private key (without it no backup
+# can be read). The server key may simply be replaced if lost.
+
+x-cms-<tenant>-settings: &cms-<tenant>-settings
+  NODE_ENV: production
+  DATABASE_URI: postgres://cms_<tenant>:${POSTGRES_CMS_<TENANT>_PASSWORD:?}@postgres:5432/cms_<tenant>
+  PAYLOAD_SECRET: ${CMS_<TENANT>_PAYLOAD_SECRET:?}
+  CMS_PUBLIC_URL: https://<cms-host>
+  CMS_INSTANCE_ID: <tenant>
+  CMS_EXTENSIONS: ${CMS_<TENANT>_EXTENSIONS:-}
+  CMS_CORS_ORIGINS: ${CMS_<TENANT>_CORS_ORIGINS:-}
+  CMS_JOBS_AUTORUN: ${CMS_<TENANT>_JOBS_AUTORUN:-true}
+  CMS_JOBS_KEEP_SUCCEEDED_DAYS: "30"
+  CMS_JOBS_KEEP_FAILED_DAYS: "90"
+  WEBHOOK_TIMEOUT_MS: "5000"
+  # Leave the bucket empty to keep media on the volume. With a bucket, each
+  # service also gets its own key, below.
+  MEDIA_STORAGE_ENDPOINT: ${CMS_<TENANT>_MEDIA_ENDPOINT:-}
+  MEDIA_STORAGE_REGION: ${CMS_<TENANT>_MEDIA_REGION:-us-east-1}
+  MEDIA_STORAGE_BUCKET: ${CMS_<TENANT>_MEDIA_BUCKET:-}
+  MEDIA_STORAGE_FORCE_PATH_STYLE: ${CMS_<TENANT>_MEDIA_PATH_STYLE:-false}
+  MEDIA_STORAGE_PREFIX: ${CMS_<TENANT>_MEDIA_PREFIX:-}
 
 services:
   cms-<tenant>-migrate:
-    image: ghcr.io/steering-agency/steering-cms-migrate:${CMS_<TENANT>_TAG:?set CMS_<TENANT>_TAG in /opt/steering/state/versions.env}
+    image: ghcr.io/steering-agency/steering-cms-migrate@${CMS_<TENANT>_MIGRATE_DIGEST:?set CMS_<TENANT>_MIGRATE_DIGEST in /opt/steering/state/versions.env}
     restart: "no"
     mem_limit: 512m
     networks:
       - internal
     environment:
-      NODE_ENV: production
-      DATABASE_URI: postgres://cms_<tenant>:${POSTGRES_CMS_<TENANT>_PASSWORD:?}@postgres:5432/cms_<tenant>
-      PAYLOAD_SECRET: ${CMS_<TENANT>_PAYLOAD_SECRET:?}
-      CMS_PUBLIC_URL: https://<cms-host>
-      CMS_INSTANCE_ID: <tenant>
+      <<: *cms-<tenant>-settings
+      MEDIA_STORAGE_ACCESS_KEY_ID: ${CMS_<TENANT>_MEDIA_ACCESS_KEY_ID:-}
+      MEDIA_STORAGE_SECRET_ACCESS_KEY: ${CMS_<TENANT>_MEDIA_SECRET_ACCESS_KEY:-}
+
+  # Backups, restores and operator commands, run when asked for:
+  #   docker compose run --rm cms-<tenant>-ops pnpm ops:backup
+  cms-<tenant>-ops:
+    image: ghcr.io/steering-agency/steering-cms-migrate@${CMS_<TENANT>_MIGRATE_DIGEST:?}
+    profiles: ["ops"]
+    restart: "no"
+    mem_limit: 512m
+    networks:
+      - internal
+      - edge
+    environment:
+      <<: *cms-<tenant>-settings
+      # The backup key, which can only list and read the bucket. A restore is
+      # given a key for its new, empty target on the command line.
+      MEDIA_STORAGE_ACCESS_KEY_ID: ${CMS_<TENANT>_BACKUP_ACCESS_KEY_ID:-}
+      MEDIA_STORAGE_SECRET_ACCESS_KEY: ${CMS_<TENANT>_BACKUP_SECRET_ACCESS_KEY:-}
+      BACKUP_DIR: /app/backups
+      # The public key only. Copies go to the folder mounted on /app/offsite.
+      BACKUP_AGE_RECIPIENT: ${CMS_<TENANT>_BACKUP_AGE_RECIPIENT:?}
+      BACKUP_COPY_DIR: /app/offsite
+    volumes:
+      - cms_<tenant>_media:/app/media
+      - cms_<tenant>_backups:/app/backups
+      # Storage that is not on this host, writable by user 1000.
+      - ${CMS_<TENANT>_BACKUP_OFFSITE_PATH:?}:/app/offsite
 
   cms-<tenant>:
-    image: ghcr.io/steering-agency/steering-cms:${CMS_<TENANT>_TAG:?set CMS_<TENANT>_TAG in /opt/steering/state/versions.env}
+    image: ghcr.io/steering-agency/steering-cms@${CMS_<TENANT>_DIGEST:?set CMS_<TENANT>_DIGEST in /opt/steering/state/versions.env}
     restart: unless-stopped
     mem_limit: 768m
+    depends_on:
+      cms-<tenant>-migrate:
+        condition: service_completed_successfully
     volumes:
-      # Required unless MEDIA_STORAGE_BUCKET points at S3/MinIO. Back it up.
+      # Required unless MEDIA_STORAGE_BUCKET is set. Backups include it.
       - cms_<tenant>_media:/app/media
     networks:
       - internal
@@ -45,12 +102,13 @@ services:
       traefik.http.routers.cms-<tenant>.tls.certresolver: le
       traefik.http.services.cms-<tenant>.loadbalancer.server.port: "3000"
     environment:
-      NODE_ENV: production
-      DATABASE_URI: postgres://cms_<tenant>:${POSTGRES_CMS_<TENANT>_PASSWORD:?}@postgres:5432/cms_<tenant>
-      PAYLOAD_SECRET: ${CMS_<TENANT>_PAYLOAD_SECRET:?}
-      CMS_PUBLIC_URL: https://<cms-host>
-      CMS_INSTANCE_ID: <tenant>
-      CMS_JOBS_AUTORUN: "true"
+      <<: *cms-<tenant>-settings
+      # The application key: read, write and delete in this one bucket.
+      MEDIA_STORAGE_ACCESS_KEY_ID: ${CMS_<TENANT>_MEDIA_ACCESS_KEY_ID:-}
+      MEDIA_STORAGE_SECRET_ACCESS_KEY: ${CMS_<TENANT>_MEDIA_SECRET_ACCESS_KEY:-}
+      # This installation's own key: openssl rand -base64 32
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${CMS_<TENANT>_SERVER_ACTIONS_KEY:?}
 
 volumes:
   cms_<tenant>_media:
+  cms_<tenant>_backups:

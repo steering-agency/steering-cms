@@ -202,5 +202,24 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   };
 }
 
+const SERVER_KEY = "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY";
+
+/**
+ * Why a production server may not start, or `null`. Without its own key, every
+ * installation of an image would share the one built into it. Only the running
+ * server asks: the migrate image and `next build` load this file too.
+ */
+export function serverKeyProblem(
+  source: Record<string, string | undefined> = process.env,
+): string | null {
+  if (source.NODE_ENV !== "production") return null;
+  const key = source[SERVER_KEY] ?? "";
+  const bytes = Buffer.from(key, "base64").length;
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(key) && [16, 24, 32].includes(bytes)) {
+    return null;
+  }
+  return `${SERVER_KEY} is required in production: a base64 AES key of this installation's own. Make one with \`openssl rand -base64 32\`.`;
+}
+
 /** The only place that reads process.env. */
 export const env: Env = parseEnv(process.env);
