@@ -191,6 +191,50 @@ describe("encrypted backups", () => {
     expect(result.output).toContain("something a backup never does");
     expectUntouched(target);
   });
+
+  it("do not restore under another name, or with a changed record", async () => {
+    const [name] = sealed(offsite);
+    const record = JSON.parse(
+      readFileSync(path.join(offsite, `${name}.json`), "utf8"),
+    ) as Record<string, unknown>;
+    const copyAs = (
+      file: string,
+      contents: Record<string, unknown> | undefined,
+    ) => {
+      const folder = temporaryFolder();
+      cpSync(path.join(offsite, name!), path.join(folder, file));
+      if (contents) {
+        writeFileSync(
+          path.join(folder, `${file}.json`),
+          JSON.stringify(contents),
+        );
+      }
+      return path.join(folder, file);
+    };
+    const other = name!.replace(/[0-9a-f]{6}(?=\.tar\.age$)/, "000000");
+
+    for (const [set, message] of [
+      [copyAs(other, undefined), "restored under its own name"],
+      [
+        copyAs(other, { ...record, name: other.replace(".tar.age", "") }),
+        "restored under its own name",
+      ],
+      [
+        copyAs(name!, { ...record, takenAt: new Date().toISOString() }),
+        "record beside the set does not match",
+      ],
+      [
+        copyAs(name!, { ...record, label: "upgrade" }),
+        "record beside the set does not match",
+      ],
+    ] as const) {
+      const target = emptyTarget();
+      const result = await restoreWith(target, set, identity);
+      expect(result.code, result.output).toBe(1);
+      expect(result.output).toContain(message);
+      expectUntouched(target);
+    }
+  });
 });
 
 describe("the off-host age check", () => {

@@ -49,6 +49,7 @@ import {
   secretFingerprint,
   setName,
   sha256File,
+  signManifest,
   verifySet,
   writeSums,
   type Label,
@@ -368,6 +369,7 @@ async function writeSet(
     path.join(folder, MANIFEST_FILE),
     `${JSON.stringify(manifest, null, 2)}\n`,
   );
+  await signManifest(folder, env.PAYLOAD_SECRET);
   await writeSums(folder, manifest);
   return manifest;
 }
@@ -454,7 +456,11 @@ async function backup(label: Label, directory: string): Promise<void> {
         (takenAt) => setName(env.CMS_INSTANCE_ID, takenAt),
         label,
       );
-      await verifySet(working, { partial: true });
+      // Its own checksums and authentication, before it gets its final name.
+      await verifySet(working, {
+        partial: true,
+        secret: env.PAYLOAD_SECRET,
+      });
     } catch (error) {
       manifest = undefined;
       await rm(working, { recursive: true, force: true });

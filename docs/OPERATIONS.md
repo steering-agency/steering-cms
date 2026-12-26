@@ -82,6 +82,8 @@ Switching between disk and bucket does not move existing files, and a backup res
 
 A backup set holds the database and every media file it names, both taken from one moment. Editing can go on while it is made. It contains password hashes and site secrets.
 
+Sets have format 2. A restore refuses any other format before writing anything, and there is no option to override that.
+
 ### Set up
 
 1. On another machine, make a key pair. It prints the public key.
@@ -124,7 +126,13 @@ A backup set holds the database and every media file it names, both taken from o
 
 When a file is missing, has another size than recorded, or is changed, replaced or deleted while the backup runs, the backup tries once more with a new snapshot. If that fails too, it gives up and leaves no set. A file that is there but cannot be read fails the backup at once.
 
-`age` shows that a set is undamaged. It does not show who made it: anyone with the public key can make one. Protect the off-host folder, and prefer storage that keeps deleted versions.
+### What a set proves
+
+`age` shows that an encrypted set is undamaged, not who made it: anyone with the public key can make one. Each set therefore also holds `manifest.hmac`, made with `PAYLOAD_SECRET` over `manifest.json`, which in turn names the database dump and every media file. A restore checks it before writing anything, so it refuses a set that was changed or put together from others. The limits:
+
+- It shows that someone holding `PAYLOAD_SECRET` made the set. It does not protect against someone who has taken over the CMS server.
+- An old genuine set stays valid. A restore prints the name and time of its set: check them before you use the result.
+- `status` and `prune` decrypt nothing. They go by the record beside each set, which is not authenticated, so whoever can write to the off-host folder can mislead them. Protect that folder, and prefer storage that keeps deleted versions.
 
 ### How much can be lost
 
@@ -166,7 +174,7 @@ You need: the set, the backup private key, the same `PAYLOAD_SECRET`, the same k
 
 6. Release the hold, see below. Remove the private key from the server, and `unset` the restore key.
 
-The restore refuses, before writing anything, a damaged or mixed set, a different `PAYLOAD_SECRET`, a set from a newer version or another kind of storage, a database that holds anything, other connections to the database, and media storage holding anything that is not part of the set. Media is written first and read back; the database is loaded last, in one transaction. If a restore is interrupted, run it again.
+The restore refuses, before writing anything, a damaged, mixed or changed set, a set of another format, a renamed set or one whose record does not match it, a different `PAYLOAD_SECRET`, a set from a newer version or another kind of storage, a database that holds anything, other connections to the database, and media storage holding anything that is not part of the set. Media is written first and read back; the database is loaded last, in one transaction. If a restore is interrupted, run it again.
 
 Never give a restored copy the storage keys of the original: deleting media in the copy would delete the real files.
 

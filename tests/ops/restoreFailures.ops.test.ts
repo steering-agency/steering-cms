@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   truncateSync,
@@ -21,6 +22,7 @@ import {
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  signManifest,
   verifySet,
   writeSums,
   type Manifest,
@@ -35,10 +37,12 @@ import {
   ownedDatabase,
   removeFolders,
   restore,
+  resum,
   sets,
   shims,
   tableCount,
   temporaryFolder,
+  TEST_SECRET,
   whileServing,
 } from "./backupSupport";
 import { cleanUp, createDatabase, psql, waitUntil, type Run } from "./helpers";
@@ -133,6 +137,20 @@ const damaged = (change: (folder: string) => void): string => {
   return folder;
 };
 
+/** Changes the manifest of a set in place. */
+function rewrite(
+  folder: string,
+  change: (manifest: Record<string, unknown>) => void,
+) {
+  const file = path.join(folder, "manifest.json");
+  const manifest = JSON.parse(readFileSync(file, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  change(manifest);
+  writeFileSync(file, JSON.stringify(manifest));
+}
+
 /** Waits for `condition`, then kills the command and everything it started. */
 async function killWhen(run: Run, condition: () => boolean, what: string) {
   let ended = false;
@@ -224,11 +242,71 @@ describe("a restore is refused before anything is written", () => {
     const manifest: Manifest = await verifySet(newer);
     manifest.migrations.push("29990101_000000_future");
     writeFileSync(path.join(newer, "manifest.json"), JSON.stringify(manifest));
+    // Signed again, as that newer version would have.
+    await signManifest(newer, TEST_SECRET);
     await writeSums(newer, manifest);
     const target = emptyTarget();
     const result = await restore(target.project, target.url, newer).done;
     expect(result.code, result.output).toBe(1);
     expect(result.output).toContain("made by a newer version");
+    await expectUntouched(target);
+  });
+
+  it.each([
+    [
+      "a changed manifest and new checksums",
+      (folder: string) => rewrite(folder, (m) => (m.label = "upgrade")),
+      "does not match manifest.json",
+    ],
+    [
+      "no manifest.hmac",
+      (folder: string) => unlinkSync(path.join(folder, "manifest.hmac")),
+      "Missing from the set: manifest.hmac",
+    ],
+    [
+      "another manifest.hmac",
+      (folder: string) =>
+        writeFileSync(
+          path.join(folder, "manifest.hmac"),
+          `${"0".repeat(64)}\n`,
+        ),
+      "does not match manifest.json",
+    ],
+    [
+      "format 1",
+      (folder: string) => {
+        unlinkSync(path.join(folder, "manifest.hmac"));
+        rewrite(folder, (m) => (m.format = 1));
+      },
+      "Backup format 1 is not supported",
+    ],
+    [
+      "a later format",
+      (folder: string) => rewrite(folder, (m) => (m.format = 3)),
+      "Backup format 3 is not supported",
+    ],
+  ])("from a set with %s", async (_what, change, message) => {
+    const target = emptyTarget();
+    const set = damaged((folder) => {
+      change(folder);
+      resum(folder);
+    });
+    const result = await restore(target.project, target.url, set).done;
+    expect(result.code, result.output).toBe(1);
+    expect(result.output).toContain(message);
+    await expectUntouched(target);
+  });
+
+  it("from a set under another name", async () => {
+    const renamed = path.join(
+      temporaryFolder(),
+      path.basename(good).replace(/[0-9a-f]{6}$/, "000000"),
+    );
+    cpSync(good, renamed, { recursive: true });
+    const target = emptyTarget();
+    const result = await restore(target.project, target.url, renamed).done;
+    expect(result.code, result.output).toBe(1);
+    expect(result.output).toContain("restored under its own name");
     await expectUntouched(target);
   });
 

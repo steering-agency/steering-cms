@@ -4,19 +4,30 @@
  *   database.dump   pg_dump custom format, without owners or grants
  *   media/          every original and generated size the database names
  *   manifest.json   what is in the set and what it needs
+ *   manifest.hmac   proof that the manifest was written with PAYLOAD_SECRET
  *   SHA256SUMS      checksums of all of the above
+ *
+ * The manifest names the database dump, every media file and the database's
+ * content, so proving the manifest covers the whole set.
  *
  * It is built under a name ending in `.partial` and renamed only once it has
  * been read back and verified.
  */
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-export const FORMAT = 1;
+/** Format 1 sets carry no `manifest.hmac` and are refused. */
+export const FORMAT = 2;
 export const DUMP_FILE = "database.dump";
 export const MANIFEST_FILE = "manifest.json";
+export const HMAC_FILE = "manifest.hmac";
 export const SUMS_FILE = "SHA256SUMS";
 export const MEDIA_FOLDER = "media";
 export const PARTIAL = ".partial";
@@ -79,6 +90,25 @@ export function secretFingerprint(secret: string, name: string): string {
     .digest("hex");
 }
 
+/** Over the exact bytes of `manifest.json`, under a label of its own. */
+export function manifestHmac(secret: string, manifest: Buffer): string {
+  return createHmac("sha256", secret)
+    .update("steering-cms backup manifest v2\n")
+    .update(manifest)
+    .digest("hex");
+}
+
+export async function signManifest(
+  folder: string,
+  secret: string,
+): Promise<void> {
+  const manifest = await readFile(path.join(folder, MANIFEST_FILE));
+  await writeFile(
+    path.join(folder, HMAC_FILE),
+    `${manifestHmac(secret, manifest)}\n`,
+  );
+}
+
 /** A media key names a file below the store's root, and nothing else. */
 export function assertSafeKey(key: string): string {
   const unsafe =
@@ -120,6 +150,7 @@ export async function writeSums(
   const lines = [
     `${manifest.database.sha256}  ${DUMP_FILE}`,
     `${await sha256File(path.join(folder, MANIFEST_FILE))}  ${MANIFEST_FILE}`,
+    `${await sha256File(path.join(folder, HMAC_FILE))}  ${HMAC_FILE}`,
     ...manifest.media.map(
       (file) => `${file.sha256}  ${MEDIA_FOLDER}/${file.key}`,
     ),
@@ -142,19 +173,22 @@ function readSums(text: string): Map<string, string> {
  * Reads a set back and checks every byte of it: no file may be missing, changed
  * or extra, and the manifest must name exactly the media that is there. A set
  * put together from parts of two sets fails here.
+ *
+ * With `secret`, the set must also have been made with it. Pass it wherever the
+ * set is going to be used.
  */
 export async function verifySet(
   folder: string,
-  { partial = false }: { partial?: boolean } = {},
+  { partial = false, secret }: { partial?: boolean; secret?: string } = {},
 ): Promise<Manifest> {
   if (!partial && path.basename(folder).endsWith(PARTIAL)) {
     throw new Error("This is an unfinished backup. It cannot be used.");
   }
   let sumsText: string;
-  let manifestText: string;
+  let manifestBytes: Buffer;
   try {
     sumsText = await readFile(path.join(folder, SUMS_FILE), "utf8");
-    manifestText = await readFile(path.join(folder, MANIFEST_FILE), "utf8");
+    manifestBytes = await readFile(path.join(folder, MANIFEST_FILE));
   } catch {
     throw new Error(`Not a backup set: ${folder}`);
   }
@@ -171,9 +205,14 @@ export async function verifySet(
     }
   }
 
-  const manifest = JSON.parse(manifestText) as Manifest;
+  const manifest = JSON.parse(manifestBytes.toString("utf8")) as Manifest;
   if (manifest.format !== FORMAT) {
-    throw new Error(`Unknown backup format ${String(manifest.format)}.`);
+    throw new Error(
+      `Backup format ${String(manifest.format)} is not supported: this version restores only format ${FORMAT}.`,
+    );
+  }
+  if (!sums.has(HMAC_FILE)) {
+    throw new Error(`Missing from the set: ${HMAC_FILE}`);
   }
   const listed = new Map(
     manifest.media.map((file) => [
@@ -190,6 +229,24 @@ export async function verifySet(
     throw new Error(
       "The manifest does not describe these files. The parts may come from different backups.",
     );
+  }
+  if (secret !== undefined) {
+    // First, so that a wrong secret is reported as one.
+    if (
+      manifest.secretFingerprint !== secretFingerprint(secret, manifest.name)
+    ) {
+      throw new Error(
+        "PAYLOAD_SECRET differs from the one this backup was made with. Set the same value: with another one, API tokens stop working.",
+      );
+    }
+    // Over the bytes that were parsed above, not a second reading of the file.
+    const expected = Buffer.from(`${manifestHmac(secret, manifestBytes)}\n`);
+    const found = await readFile(path.join(folder, HMAC_FILE));
+    if (found.length !== expected.length || !timingSafeEqual(found, expected)) {
+      throw new Error(
+        `The set is not authentic: ${HMAC_FILE} does not match ${MANIFEST_FILE}, so the set was changed after it was made.`,
+      );
+    }
   }
   return manifest;
 }

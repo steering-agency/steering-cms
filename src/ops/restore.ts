@@ -4,9 +4,9 @@
  *   pnpm ops:restore <set folder>
  *   pnpm ops:restore <set>.tar.age identity=<key file>
  *
- * Nothing is written until every byte of the set has been checked, this
- * installation has the PAYLOAD_SECRET the set was made with, and the target is
- * empty. The media goes first and is read back. The database goes last, in one
+ * Nothing is written until every byte of the set has been checked, the set is
+ * proven to be made with this installation's PAYLOAD_SECRET and carries its own
+ * name, and the target is empty. The media goes first and is read back. The database goes last, in one
  * transaction that also puts outbound delivery on hold and checks what it
  * loaded, so a database that holds anything is a finished, checked restore.
  *
@@ -24,11 +24,17 @@ import { pipeline } from "node:stream/promises";
 import { env } from "../env";
 import { HOLD_KEY, HOLD_SQL } from "../lib/outboundHold";
 import { migrations } from "../migrations/index";
-import { checkSealed, RECORD, SEALED, unseal } from "./lib/archive";
+import {
+  checkIdentity,
+  checkSealed,
+  RECORD,
+  SEALED,
+  unseal,
+  type SetRecord,
+} from "./lib/archive";
 import {
   DUMP_FILE,
   MEDIA_FOLDER,
-  secretFingerprint,
   verifySet,
   type Manifest,
 } from "./lib/manifest";
@@ -64,14 +70,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Refuses a set this installation or this version cannot restore exactly. */
 function checkCompatible(manifest: Manifest, store: MediaStore): void {
-  if (
-    manifest.secretFingerprint !==
-    secretFingerprint(env.PAYLOAD_SECRET, manifest.name)
-  ) {
-    throw new Error(
-      "PAYLOAD_SECRET differs from the one this backup was made with. Set the same value: with another one, API tokens stop working.",
-    );
-  }
   const known = new Set(migrations.map(({ name }) => name));
   const newer = manifest.migrations.filter((name) => !known.has(name));
   if (newer.length > 0) {
@@ -228,19 +226,24 @@ END
 $restore_checks$;`;
 }
 
-/** The folder of the set, decrypted first if it is encrypted. */
-async function setFolder(
+/**
+ * The folder of the set, decrypted first if it is encrypted, and the record
+ * beside it, if there is one.
+ */
+async function openSet(
   source: string,
   identity: string | undefined,
   work: string,
-): Promise<string> {
-  if (!source.endsWith(SEALED)) return source;
+): Promise<{ folder: string; record?: SetRecord }> {
+  if (!source.endsWith(SEALED)) return { folder: source };
   if (!identity) {
     throw new Error("This set is encrypted. Give identity=<key file>.");
   }
-  if (existsSync(`${source}${RECORD}`)) await checkSealed(source);
+  const record = existsSync(`${source}${RECORD}`)
+    ? await checkSealed(source)
+    : undefined;
   log("Decrypting.");
-  return unseal(source, identity, work);
+  return { folder: await unseal(source, identity, work), record };
 }
 
 const [source, option, ...extra] = process.argv.slice(2);
@@ -254,14 +257,15 @@ try {
   const store = configuredStore(env);
   const db = database(env.DATABASE_URI);
   work = await mkdtemp(path.join(tmpdir(), "cms-restore-"));
-  const folder = await setFolder(
+  const { folder, record } = await openSet(
     path.resolve(source),
     identity && path.resolve(identity),
     work,
   );
 
   log("Checking every file of the set.");
-  const manifest = await verifySet(folder);
+  const manifest = await verifySet(folder, { secret: env.PAYLOAD_SECRET });
+  checkIdentity(manifest, folder, record);
   checkCompatible(manifest, store);
   log(
     `Set ${manifest.name} from ${manifest.takenAt}, version ${manifest.cms.version}.`,

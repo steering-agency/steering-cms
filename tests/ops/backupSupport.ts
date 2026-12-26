@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -31,6 +32,9 @@ export const RUNNER = {
   RATE_LIMIT_AUTH_PER_MINUTE: "0",
   CMS_EXTENSIONS: "projects",
 };
+
+/** The `PAYLOAD_SECRET` the scripts of `helpers.ts` run with. */
+export const TEST_SECRET = "operations-test-secret-not-used-anywhere";
 
 export const owner = (): Account => ({
   email: "owner@example.com",
@@ -254,6 +258,29 @@ export function ageKeys(): { identity: string; recipient: string } {
     encoding: "utf8",
   }).trim();
   return { identity, recipient };
+}
+
+export const sha256File = (file: string) =>
+  createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/**
+ * Writes `SHA256SUMS` anew from the files that are there, as someone who
+ * changes a set on purpose would.
+ */
+export function resum(folder: string): void {
+  const names = readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      path.relative(folder, path.join(entry.parentPath, entry.name)),
+    )
+    .filter((name) => name !== "SHA256SUMS")
+    .sort();
+  writeFileSync(
+    path.join(folder, "SHA256SUMS"),
+    names
+      .map((name) => `${sha256File(path.join(folder, name))}  ${name}\n`)
+      .join(""),
+  );
 }
 
 const which = (tool: string) =>

@@ -7,6 +7,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  readFileSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -31,10 +32,13 @@ import {
   ownedDatabase,
   removeFolders,
   restore,
+  resum,
   rows,
   served,
   sets,
+  sha256File,
   shims,
+  tableCount,
   temporaryFolder,
   whileServing,
 } from "./backupSupport";
@@ -69,6 +73,8 @@ type Storage = {
   targetEnv: () => Record<string, string>;
   store: (side: "source" | "target", project: string) => MediaStore;
   reset: () => Promise<void>;
+  /** A new project has an empty folder. The one target bucket is emptied. */
+  emptyTarget: () => Promise<void>;
 };
 
 const s3Env = (bucket: () => string, identity: s3.Identity) => () => ({
@@ -87,6 +93,7 @@ const STORAGE: Record<"local" | "s3", Storage> = {
     targetEnv: () => ({}),
     store: (_side, project) => localStore(path.join(project, "media")),
     reset: async () => {},
+    emptyTarget: async () => {},
   },
   s3: {
     sourceEnv: s3Env(s3.sourceBucket, "APP"),
@@ -102,6 +109,7 @@ const STORAGE: Record<"local" | "s3", Storage> = {
       await s3.emptyBucket(s3.sourceBucket());
       await s3.emptyBucket(s3.targetBucket());
     },
+    emptyTarget: () => s3.emptyBucket(s3.targetBucket()),
   },
 };
 
@@ -367,6 +375,49 @@ describe.each(["local", "s3"] as const)("backup and restore, %s", (kind) => {
     ).done;
     expect(result.code, result.output).toBe(1);
     expect(result.output).toMatch(/Changed since the backup|different backups/);
+  });
+
+  it("refuses them even with the checksums, and then the manifest, rewritten", async () => {
+    const other = await backedUp(
+      sourceProject,
+      source,
+      temporaryFolder(),
+      storage.backupEnv(),
+    );
+    // The database of the first set; everything else of the second.
+    const mixed = path.join(temporaryFolder(), path.basename(other));
+    cpSync(other, mixed, { recursive: true });
+    const dumpFile = path.join(mixed, "database.dump");
+    copyFileSync(path.join(set, "database.dump"), dumpFile);
+    expect(sha256File(dumpFile)).not.toBe(
+      sha256File(path.join(other, "database.dump")),
+    );
+    resum(mixed);
+
+    const refused = async (message: string) => {
+      await storage.emptyTarget();
+      const project = newProject();
+      const empty = createDatabase().url;
+      const result = await restore(project, empty, mixed, storage.restoreEnv())
+        .done;
+      expect(result.code, result.output).toBe(1);
+      expect(result.output).toContain(message);
+      expect(tableCount(empty)).toBe(0);
+      expect(await storage.store("target", project).list()).toEqual([]);
+    };
+    await refused("parts may come from different backups");
+
+    const manifestFile = path.join(mixed, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as {
+      database: { size: number; sha256: string };
+    };
+    manifest.database = {
+      size: statSync(dumpFile).size,
+      sha256: sha256File(dumpFile),
+    };
+    writeFileSync(manifestFile, JSON.stringify(manifest));
+    resum(mixed);
+    await refused("does not match manifest.json");
   });
 });
 

@@ -6,8 +6,9 @@
  *   <name>.tar.age.json   its time, label, size and checksum
  *
  * The host holds only the public key, so it cannot read its own old sets.
- * `age` shows that a set is undamaged, not who made it: protect the folder the
- * sets are kept in.
+ * `age` shows that a set is undamaged, not who made it: a restore checks that
+ * with `manifest.hmac`, inside the set. The record is not authenticated, so
+ * protect the folder the sets are kept in.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import {
@@ -29,6 +30,7 @@ import {
   sha256File,
   verifySet,
   type Label,
+  type Manifest,
 } from "./manifest";
 import type { ListedSet } from "./retention";
 
@@ -149,6 +151,33 @@ export async function copySealed(
 }
 
 const REFUSED = "The archive holds something a backup never does.";
+
+/**
+ * A set is restored only under the name it was made with, and the record beside
+ * an encrypted one must be its own.
+ */
+export function checkIdentity(
+  manifest: Pick<Manifest, "name" | "takenAt" | "label">,
+  folder: string,
+  record?: SetRecord,
+): void {
+  const name = path.basename(folder);
+  if (manifest.name !== name) {
+    throw new Error(
+      `The set is named ${manifest.name} inside and ${name} outside. A set is restored under its own name.`,
+    );
+  }
+  if (
+    record &&
+    (record.name !== manifest.name ||
+      record.takenAt !== manifest.takenAt ||
+      record.label !== manifest.label)
+  ) {
+    throw new Error(
+      "The record beside the set does not match what is inside it.",
+    );
+  }
+}
 
 /**
  * Decrypts a sealed set into `into`, which must be empty. Only plain files and
