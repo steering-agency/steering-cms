@@ -52,27 +52,55 @@ pnpm migrate
 pnpm dev
 ```
 
-6. Open `/admin`. The first user becomes super-admin.
+6. Open `/admin`. In development, the user created there becomes super-admin. Production refuses that form; see [First administrator](#first-administrator).
 7. Create a site, then create an API token bound to that site. Copy `apiKey` from the create response. Later reads omit it.
+
+## First administrator
+
+In production nobody can sign up as the first user over the web. Create that user from the server:
+
+```sh
+pnpm ops:admin bootstrap admin@example.com
+```
+
+With Compose: `docker compose run --rm cms-migrate pnpm ops:admin bootstrap admin@example.com`.
+
+The command asks for the password twice without showing it. Without a terminal it reads the first line of standard input, for example from a secret manager; with Compose add `-T`. The password needs at least 14 characters. It is never a command argument or an environment variable, and it is never printed. Run `pnpm migrate` first.
+
+`bootstrap` creates a super-admin only when there are no users. Running it again for that account changes nothing.
+
+To get back into a locked or forgotten super-admin account:
+
+```sh
+pnpm ops:admin recover admin@example.com
+```
+
+| State                                             | `recover` result                                                      |
+| ------------------------------------------------- | --------------------------------------------------------------------- |
+| The email is a super-admin                        | New password, lockout cleared, account active, earlier sessions ended |
+| The email is unknown and no super-admin is active | Creates a super-admin                                                 |
+| Anything else                                     | Refused. It never promotes an editor or site administrator            |
 
 ## Environment
 
-| Name                        | Rule                                                                        |
-| --------------------------- | --------------------------------------------------------------------------- |
-| `NODE_ENV`                  | `development`, `test`, or `production`. Default `development`.              |
-| `PAYLOAD_SECRET`            | Required. At least 32 characters.                                           |
-| `DATABASE_URI`              | Required `postgres://` URL.                                                 |
-| `CMS_PUBLIC_URL`            | Required admin and API origin. `https://` in production, except localhost.  |
-| `CMS_INSTANCE_ID`           | Required slug, for example `diplomat`.                                      |
-| `CMS_EXTENSIONS`            | Comma-separated registry keys. Default empty.                               |
-| `CMS_CORS_ORIGINS`          | Comma-separated origins. Default empty.                                     |
-| `CMS_JOBS_AUTORUN`          | Boolean. Default `true`.                                                    |
-| `MEDIA_STORAGE_*`           | When `MEDIA_STORAGE_BUCKET` is set, the access key and secret are required. |
-| `MEDIA_PUBLIC_BASE_URL`     | Optional public media origin, no trailing slash.                            |
-| `PREVIEW_TOKEN_TTL_SECONDS` | Default `600`.                                                              |
-| `WEBHOOK_TIMEOUT_MS`        | Default `5000`.                                                             |
-| `MEDIA_MAX_FILE_BYTES`      | Upload cap. Default `52428800` (50 MiB). Larger uploads get HTTP 413.       |
-| `RATE_LIMIT_*_PER_MINUTE`   | `AUTH` 10, `PREVIEW` 120, `TOKEN` 600. `0` disables.                        |
+| Name                           | Rule                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| `NODE_ENV`                     | `development`, `test`, or `production`. Default `development`.              |
+| `PAYLOAD_SECRET`               | Required. At least 32 characters.                                           |
+| `DATABASE_URI`                 | Required `postgres://` URL.                                                 |
+| `CMS_PUBLIC_URL`               | Required admin and API origin. `https://` in production, except localhost.  |
+| `CMS_INSTANCE_ID`              | Required slug, for example `diplomat`.                                      |
+| `CMS_EXTENSIONS`               | Comma-separated registry keys. Default empty.                               |
+| `CMS_CORS_ORIGINS`             | Comma-separated origins. Default empty.                                     |
+| `CMS_JOBS_AUTORUN`             | Boolean. Default `true`. Runs webhook jobs and the hourly job upkeep.       |
+| `CMS_JOBS_KEEP_SUCCEEDED_DAYS` | Days a succeeded job is kept. Default `30`, at least 1.                     |
+| `CMS_JOBS_KEEP_FAILED_DAYS`    | Days a failed or cancelled job is kept. Default `90`, at least 1.           |
+| `MEDIA_STORAGE_*`              | When `MEDIA_STORAGE_BUCKET` is set, the access key and secret are required. |
+| `MEDIA_PUBLIC_BASE_URL`        | Optional public media origin, no trailing slash.                            |
+| `PREVIEW_TOKEN_TTL_SECONDS`    | Default `600`.                                                              |
+| `WEBHOOK_TIMEOUT_MS`           | Default `5000`. Use one value in every CMS process of an installation.      |
+| `MEDIA_MAX_FILE_BYTES`         | Upload cap. Default `52428800` (50 MiB). Larger uploads get HTTP 413.       |
+| `RATE_LIMIT_*_PER_MINUTE`      | `AUTH` 10, `PREVIEW` 120, `TOKEN` 600. `0` disables.                        |
 
 Compose also reads `POSTGRES_PASSWORD` and `CMS_TAG`.
 
@@ -119,6 +147,55 @@ If you roll back to the version before this one, it keeps working on the new sch
 
 Direct SQL that changes publish status or a site bypasses the triggers that track live URLs. The preflight reports this and prints the statement that repairs it, for example `UPDATE pages_localized SET slug = slug;`.
 
+## Health and readiness
+
+| Path           | Answers                                                                     | Use for                           |
+| -------------- | --------------------------------------------------------------------------- | --------------------------------- |
+| `/api/healthz` | 200 while the process is up. It does not look at the database.              | Restarting a stuck process        |
+| `/api/readyz`  | 200 `{"ok":true}`, or 503 with `"reason":"database"` or `"reason":"schema"` | Sending traffic, deployment gates |
+
+`database` means Postgres did not answer within 2 seconds. `schema` means a migration that this version carries is not applied. Migrations newer than this version are fine, so a rolled-back image stays ready. The result is reused for 3 seconds. The container health check uses `/api/healthz`, so a database outage does not restart the CMS. It reconnects by itself.
+
+## Background jobs
+
+Each webhook is a job in the database. A server with `CMS_JOBS_AUTORUN=true` delivers waiting jobs, and when it starts and then every hour it:
+
+- returns an interrupted job to waiting. A job counts as interrupted when it has been marked running for longer than the recovery limit: 15 minutes, or longer when `WEBHOOK_TIMEOUT_MS` is very large. It is delivered again with the same `X-Steering-Event-Id`.
+- deletes succeeded jobs after 30 days, and failed or cancelled jobs after 90.
+
+Waiting, scheduled, retrying and running jobs are never deleted.
+
+| Command                       | Does                                          |
+| ----------------------------- | --------------------------------------------- |
+| `pnpm ops:jobs`               | Counts jobs. Changes nothing                  |
+| `pnpm ops:jobs prune`         | Deletes finished jobs past their keeping time |
+| `pnpm ops:jobs release-stuck` | Returns interrupted jobs to waiting           |
+| `pnpm ops:jobs release`       | Shows and ends a restore hold, see below      |
+
+With Compose: `docker compose run --rm cms-migrate pnpm ops:jobs`.
+
+## Restored databases
+
+A restored database holds jobs that may already have been delivered, and website addresses that may no longer be right. A restore hold keeps it silent until a person releases it. While held, no job runs, neither automatically nor from the admin, nothing is returned or deleted, and the delivery task refuses to send. Editing works, and new edits queue jobs.
+
+No restore command ships yet. If you restore a database by hand, run this statement on it before any CMS process connects:
+
+```sql
+INSERT INTO public.payload_kv (key, data)
+VALUES ('cms:outbound-hold', jsonb_build_object('heldAt', now(), 'lastJobId',
+  (SELECT COALESCE(max(id), 0) FROM public.payload_jobs)))
+ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data;
+```
+
+`pnpm ops:jobs release` prints how many jobs are held and which website addresses they go to, without changing anything. Then choose:
+
+- `pnpm ops:jobs release send` delivers the waiting jobs, including those that were running when the backup was taken.
+- `pnpm ops:jobs release discard` cancels the unfinished jobs that came with the backup. It deletes nothing. Jobs queued by edits made during the hold are still sent.
+
+Both ask for the installation's `CMS_INSTANCE_ID`. Finished, failed and cancelled jobs are never run again. A backup also brings back old access, so check users and API tokens that were disabled after it was taken.
+
+Images older than this version ignore the hold. Do not start one against a restored database.
+
 ## Unique slugs and redirects
 
 A slug is unique within one site, one collection (pages, posts or projects) and one language. It is taken while another document has it live or in its latest version, so a published page with an unpublished rename holds both slugs. The same slug is allowed on another site, in another collection or in another language.
@@ -164,7 +241,7 @@ Everything else is rejected, including relative paths such as `about`, `./x` and
 
 ### Outbound URLs
 
-`revalidateUrl` and `previewUrl` must use `https://` in production. Production also rejects loopback, RFC1918 and other private ranges, IPv6 ULA, `localhost` names, and link-local addresses including `169.254.169.254`. Link-local and cloud metadata addresses are rejected in every environment. Before each webhook the CMS resolves the hostname and rejects it if any address is blocked. Redirects are not followed.
+`revalidateUrl` and `previewUrl` must use `https://` in production. Production also rejects loopback, RFC1918 and other private ranges, IPv6 ULA, `localhost` names, and link-local addresses including `169.254.169.254`. Link-local and cloud metadata addresses are rejected in every environment. Before each webhook the CMS resolves the hostname, gives up after 10 seconds, and rejects it if any address is blocked. Redirects are not followed.
 
 This does not defend against a DNS server that changes its answer between the check and the request. Only a super-admin can set these URLs. A frontend reachable only on a private network cannot receive webhooks in production.
 
