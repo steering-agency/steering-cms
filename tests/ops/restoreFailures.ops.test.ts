@@ -594,6 +594,7 @@ describe("storage keys that may not do the job", () => {
       }),
     ).done;
     expect(result.code, result.output).toBe(1);
+    expect(result.output).toMatch(/Storage could not .*HTTP 403/);
     expect(sets(directory)).toEqual([]);
   });
 

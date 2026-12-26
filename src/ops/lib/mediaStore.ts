@@ -116,25 +116,46 @@ export function localStore(root: string): MediaStore {
   };
 }
 
+/** S3 errors often name nothing: a refused HEAD arrives as "UnknownError". */
+function explained(error: unknown, action: string): Error {
+  const { name, $metadata } = error as {
+    name?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  const status = $metadata?.httpStatusCode;
+  return new Error(
+    `Storage could not ${action} (${name ?? "error"}${status ? `, HTTP ${status}` : ""}). Check the endpoint, the bucket and what the key may do.`,
+    { cause: error },
+  );
+}
+
 export function s3Store(client: S3Client, bucket: string): MediaStore {
+  const doing = async <T>(action: string, work: () => Promise<T>) => {
+    try {
+      return await work();
+    } catch (error) {
+      throw explained(error, action);
+    }
+  };
   return {
     kind: "s3",
     where: `bucket ${bucket}`,
-    list: async () => {
-      const keys: string[] = [];
-      let token: string | undefined;
-      do {
-        const page = await client.send(
-          new ListObjectsV2Command({
-            Bucket: bucket,
-            ContinuationToken: token,
-          }),
-        );
-        for (const object of page.Contents ?? []) keys.push(object.Key!);
-        token = page.NextContinuationToken;
-      } while (token);
-      return keys.sort();
-    },
+    list: () =>
+      doing(`list bucket ${bucket}`, async () => {
+        const keys: string[] = [];
+        let token: string | undefined;
+        do {
+          const page = await client.send(
+            new ListObjectsV2Command({
+              Bucket: bucket,
+              ContinuationToken: token,
+            }),
+          );
+          for (const object of page.Contents ?? []) keys.push(object.Key!);
+          token = page.NextContinuationToken;
+        } while (token);
+        return keys.sort();
+      }),
     head: async (key) => {
       try {
         const result = await client.send(
@@ -147,25 +168,28 @@ export function s3Store(client: S3Client, bucket: string): MediaStore {
         };
       } catch (error) {
         if ((error as { name?: string }).name === "NotFound") return null;
-        throw error;
+        throw explained(error, `look up ${key} in bucket ${bucket}`);
       }
     },
-    read: async (key) => {
-      const result = await client.send(
-        new GetObjectCommand({ Bucket: bucket, Key: assertSafeKey(key) }),
-      );
-      return result.Body as Readable;
-    },
+    read: (key) =>
+      doing(`read ${key} from bucket ${bucket}`, async () => {
+        const result = await client.send(
+          new GetObjectCommand({ Bucket: bucket, Key: assertSafeKey(key) }),
+        );
+        return result.Body as Readable;
+      }),
     write: async (key, source, type) => {
       const { size } = await lstat(source);
-      await client.send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: assertSafeKey(key),
-          Body: createReadStream(source),
-          ContentLength: size,
-          ContentType: type ?? undefined,
-        }),
+      await doing(`write ${key} to bucket ${bucket}`, () =>
+        client.send(
+          new PutObjectCommand({
+            Bucket: bucket,
+            Key: assertSafeKey(key),
+            Body: createReadStream(source),
+            ContentLength: size,
+            ContentType: type ?? undefined,
+          }),
+        ),
       );
     },
     // An object appears only once its upload is complete.
