@@ -118,6 +118,11 @@ services:
       DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
       NODE_ENV: production
       NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:?make one with openssl rand -base64 32}
+      # `.env` also holds the keys of other roles. The CMS does not get them.
+      MEDIA_BACKUP_ACCESS_KEY_ID: ""
+      MEDIA_BACKUP_SECRET_ACCESS_KEY: ""
+      MEDIA_RESTORE_ACCESS_KEY_ID: ""
+      MEDIA_RESTORE_SECRET_ACCESS_KEY: ""
     volumes:
       # Local-disk uploads. Unused when MEDIA_STORAGE_BUCKET is set.
       - media_data:/app/media

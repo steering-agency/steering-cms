@@ -138,3 +138,16 @@ describe("pinned images", () => {
     );
   });
 });
+
+describe("storage keys in Compose", () => {
+  // The CMS service reads the whole .env, which also holds the other keys.
+  const cms = read("docker-compose.yml")
+    .split(/^ {2}cms:$/m)[1]!
+    .split(/^networks:$/m)[0]!;
+
+  it.each(["BACKUP", "RESTORE"])("gives the CMS no %s key", (role) => {
+    for (const name of ["ACCESS_KEY_ID", "SECRET_ACCESS_KEY"]) {
+      expect(cms).toMatch(new RegExp(`^ {6}MEDIA_${role}_${name}: ""$`, "m"));
+    }
+  });
+});
