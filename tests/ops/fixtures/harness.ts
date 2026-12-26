@@ -3,13 +3,18 @@
  * operations tests. It is not part of the CMS. Words:
  *
  *   serve                     the REST API and the job runner, on a free port
+ *     maintenance=<ms>        also runs job maintenance this often
+ *     limit=<ms>              with that recovery limit instead of the real one
  *   user=<email> role=<role>  creates a user of the first site, as a script would
+ *   seed=<url> jobs=<count>   a site sending to that address, and queued webhooks
  *
  * Every result is printed as one `HARNESS <json>` line.
  */
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { getPayload, handleEndpoints } from "payload";
 import config from "@payload-config";
+import { startJobMaintenance } from "@/jobs/maintenance";
 
 const words = process.argv.slice(2);
 const value = (name: string) =>
@@ -17,8 +22,49 @@ const value = (name: string) =>
 const print = (result: unknown) =>
   console.log(`HARNESS ${JSON.stringify(result)}`);
 
+const target = value("seed");
+if (target) {
+  const payload = await getPayload({ config, disableOnInit: true });
+  const site = await payload.create({
+    collection: "sites",
+    data: {
+      name: "Hooked",
+      slug: "hooked",
+      locales: ["fa", "en"],
+      defaultLocale: "fa",
+      revalidateUrl: target,
+    },
+    overrideAccess: true,
+  });
+  const eventIds: string[] = [];
+  for (let index = 0; index < Number(value("jobs") ?? 1); index += 1) {
+    const eventId = randomUUID();
+    await payload.jobs.queue({
+      task: "revalidateSite",
+      input: {
+        siteId: String(site.id),
+        collection: "pages",
+        slug: `page-${index}`,
+        locale: "fa",
+        event: "publish",
+        eventId,
+      },
+    });
+    eventIds.push(eventId);
+  }
+  print({ siteId: site.id, eventIds });
+}
+
 if (words.includes("serve")) {
-  await getPayload({ config, cron: true });
+  const payload = await getPayload({ config, cron: true });
+  const every = value("maintenance");
+  if (every) {
+    const limit = value("limit");
+    startJobMaintenance(payload, {
+      intervalMs: Number(every),
+      limitMs: limit ? Number(limit) : undefined,
+    });
+  }
   const server = createServer(async (incoming, outgoing) => {
     try {
       const chunks: Buffer[] = [];

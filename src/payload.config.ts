@@ -27,6 +27,7 @@ import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
 import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
 import { SiteSettings } from "./globals/SiteSettings";
+import { setUpJobMaintenance } from "./jobs/maintenance";
 import { revalidateSiteTask } from "./jobs/revalidateSite.task";
 import { surviveDroppedConnections } from "./lib/databaseConnections";
 import { strictCommits, wholeBulkEdits } from "./lib/transactionIntegrity";
@@ -92,8 +93,9 @@ const config = buildConfig({
     ...buildExtensionCollections(env.CMS_EXTENSIONS),
   ],
   endpoints: [healthz, readyz, previewContent],
-  onInit: (payload) => {
+  onInit: async (payload) => {
     surviveDroppedConnections(payload);
+    await setUpJobMaintenance(payload);
   },
   jobs: {
     tasks: [revalidateSiteTask],

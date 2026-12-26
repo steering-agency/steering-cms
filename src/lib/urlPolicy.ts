@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
+import { withTimeout } from "./withTimeout";
 
 export type UrlPolicyResult =
   { ok: true; url: URL } | { ok: false; reason: string };
@@ -105,7 +106,15 @@ export function validateOutboundUrl(
 
 export type Resolve = (host: string) => Promise<{ address: string }[]>;
 
-const resolveAll: Resolve = (host) => lookup(host, { all: true });
+/** Part of the longest a delivery can take, which job recovery relies on. */
+export const DNS_LOOKUP_TIMEOUT_MS = 10_000;
+
+const resolveAll: Resolve = (host) =>
+  withTimeout(
+    lookup(host, { all: true }),
+    DNS_LOOKUP_TIMEOUT_MS,
+    "The DNS lookup",
+  );
 
 /**
  * Resolve the host and reject if ANY address is blocked. Throws when DNS fails.
