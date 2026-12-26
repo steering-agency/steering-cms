@@ -98,7 +98,7 @@ pnpm ops:admin recover admin@example.com
 | `MEDIA_STORAGE_*`              | When `MEDIA_STORAGE_BUCKET` is set, the access key and secret are required. |
 | `MEDIA_PUBLIC_BASE_URL`        | Optional public media origin, no trailing slash.                            |
 | `PREVIEW_TOKEN_TTL_SECONDS`    | Default `600`.                                                              |
-| `WEBHOOK_TIMEOUT_MS`           | Default `5000`. Use one value in every CMS process of an installation.      |
+| `WEBHOOK_TIMEOUT_MS`           | Default `5000`, at most `120000`. A larger value is refused.                |
 | `MEDIA_MAX_FILE_BYTES`         | Upload cap. Default `52428800` (50 MiB). Larger uploads get HTTP 413.       |
 | `RATE_LIMIT_*_PER_MINUTE`      | `AUTH` 10, `PREVIEW` 120, `TOKEN` 600. `0` disables.                        |
 
@@ -160,16 +160,20 @@ Direct SQL that changes publish status or a site bypasses the triggers that trac
 
 Each webhook is a job in the database. A server with `CMS_JOBS_AUTORUN=true` delivers waiting jobs, and when it starts and then every hour it:
 
-- returns an interrupted job to waiting. A job counts as interrupted when it has been marked running for longer than the recovery limit: 15 minutes, or longer when `WEBHOOK_TIMEOUT_MS` is very large. It is delivered again with the same `X-Steering-Event-Id`.
+- returns an interrupted job to waiting. A job counts as interrupted when it has been marked running for longer than the recovery limit of 15 minutes. It is delivered again with the same `X-Steering-Event-Id`.
 - deletes succeeded jobs after 30 days, and failed or cancelled jobs after 90.
 
 Waiting, scheduled, retrying and running jobs are never deleted.
+
+A job is returned at most 5 times. Interrupted again, it is marked failed, logged as an error with its job and event ID, kept like any failed job and counted by `pnpm ops:jobs`. Publishing the document again queues a new delivery. Interruptions do not use up delivery retries. A job whose delivery is already recorded as succeeded is always returned, and finishes without being sent again.
+
+Several jobs returned together become due 15 seconds apart. That makes it less likely, but not impossible, that a job which stops the server takes others with it, so a healthy job can also reach the limit.
 
 | Command                       | Does                                          |
 | ----------------------------- | --------------------------------------------- |
 | `pnpm ops:jobs`               | Counts jobs. Changes nothing                  |
 | `pnpm ops:jobs prune`         | Deletes finished jobs past their keeping time |
-| `pnpm ops:jobs release-stuck` | Returns interrupted jobs to waiting           |
+| `pnpm ops:jobs release-stuck` | Returns interrupted jobs, or fails them       |
 | `pnpm ops:jobs release`       | Shows and ends a restore hold, see below      |
 
 With Compose: `docker compose run --rm cms-migrate pnpm ops:jobs`.

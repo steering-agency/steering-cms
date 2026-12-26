@@ -16,7 +16,10 @@ export type Receiver = {
 };
 
 /** Answers after `delayMs`, or only when `answer()` is called. */
-export async function startReceiver(delayMs: number | null): Promise<Receiver> {
+export async function startReceiver(
+  delayMs: number | null,
+  status = 204,
+): Promise<Receiver> {
   const deliveries: Delivery[] = [];
   let waiting = 0;
   let peak = 0;
@@ -32,7 +35,7 @@ export async function startReceiver(delayMs: number | null): Promise<Receiver> {
       answer: () => {
         if (response.writableEnded || response.destroyed) return;
         delivery.answeredAt = Date.now();
-        response.writeHead(204).end();
+        response.writeHead(status).end();
       },
     };
     deliveries.push(delivery);

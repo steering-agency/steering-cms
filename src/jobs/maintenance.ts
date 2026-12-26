@@ -5,7 +5,8 @@
  * - A succeeded job is deleted some days after it finished, a failed or
  *   cancelled one some days after its last change (30 and 90 by default).
  * - A job still marked running after the recovery limit is returned to
- *   waiting. It is delivered again with the same event ID.
+ *   waiting. It is delivered again with the same event ID. A job interrupted
+ *   again after five returns is marked failed and kept, not returned.
  *
  * Nothing is returned or deleted while outbound delivery is on hold.
  */
@@ -18,6 +19,13 @@ export const MIN_RECOVERY_MS = 15 * 60_000;
 const RECOVERY_MARGIN_MS = 10 * 60_000;
 export const MAINTENANCE_INTERVAL_MS = 60 * 60_000;
 export const JOB_SETTINGS_KEY = "cms:job-settings";
+export const MAX_INTERRUPTIONS = 5;
+/**
+ * Jobs returned together become due this far apart. It makes it less likely
+ * that a job which stops the server takes the others with it. It does not
+ * isolate them.
+ */
+export const RECOVERY_SPACING_MS = 15_000;
 const DAY_MS = 24 * 60 * 60_000;
 const DELETE_BATCH = 500;
 
@@ -139,20 +147,87 @@ export async function findStuckJobs(
   }));
 }
 
-/** Returns to waiting only the jobs that have not changed since they were read. */
+/**
+ * Whether job `j` has used up its returns. An attempt that ends, well or badly,
+ * adds one log row and one to `total_tried`; an interruption adds neither, so
+ * recovery adds the one itself and the difference counts the interruptions.
+ * Payload counts delivery retries from the log rows, so this uses none up. A
+ * job whose delivery is logged as succeeded is always returned: Payload then
+ * finishes it without sending again.
+ */
+const GIVE_UP = `(
+  COALESCE(j.total_tried, 0)
+    - (SELECT count(*) FROM public.payload_jobs_log l WHERE l._parent_id = j.id)
+    >= ${MAX_INTERRUPTIONS}
+  AND NOT EXISTS (SELECT 1 FROM public.payload_jobs_log l
+                   WHERE l._parent_id = j.id AND l.state = 'succeeded'))`;
+
+/**
+ * One statement counts the interruption and decides what becomes of the job.
+ * It applies only to a job unchanged since it was read, and always changes
+ * `updated_at`, so of several processes exactly one counts it.
+ */
+const RELEASE = `UPDATE public.payload_jobs AS j
+    SET processing = false,
+        updated_at = $3,
+        total_tried = COALESCE(j.total_tried, 0) + 1,
+        wait_until = CASE WHEN ${GIVE_UP} THEN NULL ELSE $4::timestamptz END,
+        has_error = j.has_error IS TRUE OR ${GIVE_UP},
+        error = CASE WHEN ${GIVE_UP} THEN $5::jsonb ELSE j.error END
+  WHERE j.id = $1 AND j.processing IS TRUE AND j.updated_at = $2::timestamptz
+  RETURNING j.input->>'eventId' AS event_id, j.error = $5::jsonb AS gave_up`;
+
+export type FailedJob = { id: number; eventId: string | null };
+
+export type Released = {
+  /** Returned to waiting by this call. */
+  returned: number;
+  /** Marked failed by this call: interrupted too often. */
+  failed: FailedJob[];
+};
+
+/**
+ * Takes back the jobs that have not changed since they were read. `onFailed` is
+ * called as soon as this call has marked a job failed.
+ */
 export async function releaseStuckJobs(
   sql: Sql,
   jobs: readonly StuckJob[],
-  now = new Date(),
-): Promise<number> {
-  let released = 0;
-  for (const job of jobs) {
-    const { rowCount } = await sql(
-      `UPDATE public.payload_jobs SET processing = false, updated_at = $3
-        WHERE id = $1 AND processing IS TRUE AND updated_at = $2::timestamptz`,
-      [job.id, job.updatedAt, now],
-    );
-    released += rowCount ?? 0;
+  {
+    now = new Date(),
+    onFailed,
+  }: { now?: Date; onFailed?: (job: FailedJob) => void } = {},
+): Promise<Released> {
+  const released: Released = { returned: 0, failed: [] };
+  const reason = JSON.stringify({
+    name: "JobInterrupted",
+    message: `Given up: interrupted again after being returned ${MAX_INTERRUPTIONS} times.`,
+    at: now.toISOString(),
+  });
+  for (const [position, job] of jobs.entries()) {
+    const due = position
+      ? new Date(now.getTime() + position * RECOVERY_SPACING_MS)
+      : null;
+    const { rows } = await sql(RELEASE, [
+      job.id,
+      job.updatedAt,
+      now,
+      due,
+      reason,
+    ]);
+    const row = rows[0];
+    // Another process took it, or it finished or was claimed again.
+    if (!row) continue;
+    if (row.gave_up === true) {
+      const failed = {
+        id: job.id,
+        eventId: row.event_id === null ? null : String(row.event_id),
+      };
+      released.failed.push(failed);
+      onFailed?.(failed);
+    } else {
+      released.returned += 1;
+    }
   }
   return released;
 }
@@ -215,14 +290,21 @@ async function refuseWhileHeld(payload: Payload): Promise<void> {
 export async function releaseInterrupted(
   payload: Payload,
   { limitMs }: { limitMs?: number } = {},
-): Promise<number> {
+): Promise<Released> {
   await refuseWhileHeld(payload);
   const sql = sqlOf(payload);
   const settings = await jobSettings(payload);
   const limit = limitMs ?? recoveryLimitMs(settings.webhookTimeoutMs);
   const now = new Date();
   const stuck = await findStuckJobs(sql, new Date(now.getTime() - limit));
-  return releaseStuckJobs(sql, stuck, now);
+  return releaseStuckJobs(sql, stuck, {
+    now,
+    onFailed: ({ id, eventId }) =>
+      payload.logger.error(
+        { jobId: id, eventId },
+        "Job failed: interrupted too many times",
+      ),
+  });
 }
 
 export async function pruneFinished(payload: Payload) {
@@ -247,10 +329,17 @@ export function startJobMaintenance(
     running = true;
     try {
       if (await isHeld(payload)) return;
-      const released = await releaseInterrupted(payload, { limitMs });
+      const { returned, failed } = await releaseInterrupted(payload, {
+        limitMs,
+      });
       const deleted = await pruneFinished(payload);
-      if (released + deleted.succeeded + deleted.failed > 0) {
-        payload.logger.info({ released, deleted }, "Job maintenance");
+      const changed =
+        returned + failed.length + deleted.succeeded + deleted.failed;
+      if (changed > 0) {
+        payload.logger.info(
+          { released: returned, givenUp: failed.length, deleted },
+          "Job maintenance",
+        );
       }
     } catch (error) {
       payload.logger.error(

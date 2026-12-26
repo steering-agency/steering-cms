@@ -3,7 +3,8 @@
  *
  *   pnpm ops:jobs                 counts, changing nothing
  *   pnpm ops:jobs prune           deletes finished jobs past their keeping time
- *   pnpm ops:jobs release-stuck   returns interrupted jobs to waiting
+ *   pnpm ops:jobs release-stuck   returns interrupted jobs to waiting, or
+ *                                 fails those interrupted too often
  *   pnpm ops:jobs release         what a restore has put on hold
  *   pnpm ops:jobs release send    ends the hold and delivers the waiting jobs
  *   pnpm ops:jobs release discard ends the hold and cancels the backup's jobs
@@ -19,6 +20,7 @@ import { env } from "../env";
 import {
   countJobs,
   jobSettings,
+  MAX_INTERRUPTIONS,
   pruneFinished,
   recoveryLimitMs,
   releaseInterrupted,
@@ -98,8 +100,10 @@ try {
       `Deleted ${deleted.succeeded} succeeded and ${deleted.failed} failed or cancelled job(s).`,
     );
   } else if (command === "release-stuck") {
+    const { returned, failed } = await releaseInterrupted(payload);
+    log(`Returned ${returned} interrupted job(s) to waiting.`);
     log(
-      `Returned ${await releaseInterrupted(payload)} interrupted job(s) to waiting.`,
+      `Marked ${failed.length} job(s) failed, interrupted again after ${MAX_INTERRUPTIONS} returns.`,
     );
   } else {
     if (await isHeld(payload)) {
