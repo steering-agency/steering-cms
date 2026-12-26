@@ -18,7 +18,7 @@ Public sites keep serving static pages when the CMS is down.
 - Docker and Docker Compose
 - gitleaks (lefthook pre-commit)
 
-This machine currently runs Node 24.11.1. Local `pnpm dev` needs Node 24.22.3 or newer. Docker builds use a pinned Node image that already meets that floor.
+Docker builds use a pinned Node image.
 
 ## Quick start
 
@@ -54,6 +54,8 @@ pnpm dev
 
 6. Open `/admin`. In development, the user created there becomes super-admin. Production refuses that form; see [First administrator](#first-administrator).
 7. Create a site, then create an API token bound to that site. Copy `apiKey` from the create response. Later reads omit it.
+
+To install and look after a production instance, with backups and restores, follow the [operations guide](docs/OPERATIONS.md).
 
 ## First administrator
 
@@ -101,8 +103,13 @@ pnpm ops:admin recover admin@example.com
 | `WEBHOOK_TIMEOUT_MS`           | Default `5000`, at most `120000`. A larger value is refused.                |
 | `MEDIA_MAX_FILE_BYTES`         | Upload cap. Default `52428800` (50 MiB). Larger uploads get HTTP 413.       |
 | `RATE_LIMIT_*_PER_MINUTE`      | `AUTH` 10, `PREVIEW` 120, `TOKEN` 600. `0` disables.                        |
+| `BACKUP_DIR`                   | Where `ops:backup` writes. Default `backups`.                               |
+| `BACKUP_AGE_RECIPIENT`         | An `age` public key. Sets are then encrypted.                               |
+| `BACKUP_COPY_DIR`              | Off-host folder for encrypted sets. Needs the public key.                   |
 
-Compose also reads `POSTGRES_PASSWORD` and `CMS_TAG`.
+A production server also needs `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`, a base64 AES key of its own (`openssl rand -base64 32`), and does not start without it.
+
+Compose also reads `POSTGRES_PASSWORD`, `CMS_TAG`, `BACKUP_OFFSITE_PATH` and `MEDIA_BACKUP_ACCESS_KEY_ID` with its secret.
 
 Frontend processes use `CMS_API_URL`, `CMS_SITE_ID` (the site slug), `CMS_API_TOKEN`, `CMS_REVALIDATE_SECRET`, and `CMS_PREVIEW_SECRET`.
 
@@ -178,27 +185,9 @@ Several jobs returned together become due 15 seconds apart. That makes it less l
 
 With Compose: `docker compose run --rm cms-migrate pnpm ops:jobs`.
 
-## Restored databases
+## Backup and restore
 
-A restored database holds jobs that may already have been delivered, and website addresses that may no longer be right. A restore hold keeps it silent until a person releases it. While held, no job runs, neither automatically nor from the admin, nothing is returned or deleted, and the delivery task refuses to send. Editing works, and new edits queue jobs.
-
-No restore command ships yet. If you restore a database by hand, run this statement on it before any CMS process connects:
-
-```sql
-INSERT INTO public.payload_kv (key, data)
-VALUES ('cms:outbound-hold', jsonb_build_object('heldAt', now(), 'lastJobId',
-  (SELECT COALESCE(max(id), 0) FROM public.payload_jobs)))
-ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data;
-```
-
-`pnpm ops:jobs release` prints how many jobs are held and which website addresses they go to, without changing anything. Then choose:
-
-- `pnpm ops:jobs release send` delivers the waiting jobs, including those that were running when the backup was taken.
-- `pnpm ops:jobs release discard` cancels the unfinished jobs that came with the backup. It deletes nothing. Jobs queued by edits made during the hold are still sent.
-
-Both ask for the installation's `CMS_INSTANCE_ID`. Finished, failed and cancelled jobs are never run again. A backup also brings back old access, so check users and API tokens that were disabled after it was taken.
-
-Images older than this version ignore the hold. Do not start one against a restored database.
+`pnpm ops:backup` writes the database and the media it names as one verified set, and `pnpm ops:restore` puts it into empty storage. A restored database stays silent, sending no webhooks, until `pnpm ops:jobs release`. See the [operations guide](docs/OPERATIONS.md#backups).
 
 ## Unique slugs and redirects
 
@@ -216,17 +205,19 @@ A change is reported as saved only if the database kept it. Otherwise the reques
 
 ## Tests
 
-| Command         | Needs                                                                                          |
-| --------------- | ---------------------------------------------------------------------------------------------- |
-| `pnpm test`     | Nothing                                                                                        |
-| `pnpm test:int` | A migrated, disposable database and a server started with `RATE_LIMIT_AUTH_PER_MINUTE=0`       |
-| `pnpm test:ops` | `OPS_DATABASE_URI` pointing at a disposable Postgres 16 server, and `psql` and `pg_dump` of 16 |
+| Command         | Needs                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `pnpm test`     | Nothing                                                                                  |
+| `pnpm test:int` | A migrated, disposable database and a server started with `RATE_LIMIT_AUTH_PER_MINUTE=0` |
+| `pnpm test:ops` | A disposable Postgres and S3 server and the tools below                                  |
+
+The operations tests need `OPS_DATABASE_URI` pointing at a disposable Postgres 16 server; `psql`, `pg_dump` and `pg_restore` of 16; `age` and `age-keygen`; the `OPS_S3_*` settings printed by `scripts/test-storage.sh`, which starts a disposable MinIO server; and `OPS_SMALL_DISK`, a mounted file system of 1 MiB for the full-disk test. `.github/workflows/ci.yml` shows each step.
 
 ## Security limits
 
 ### Browser security
 
-Production rejects a `CMS_PUBLIC_URL` that is an `http://` address other than localhost, and any use of `PAYLOAD_DROP_DATABASE`. Migrations then exit with an error. The server process stays up, but every request fails and the health check does not pass. Login cookies are `HttpOnly` and `SameSite=Lax`, and also `Secure` when the URL is `https://`.
+Production rejects a `CMS_PUBLIC_URL` that is an `http://` address other than localhost, any use of `PAYLOAD_DROP_DATABASE`, and a missing server action key. Migrations then exit with an error. The server process stays up, but every request fails and the health check does not pass. Login cookies are `HttpOnly` and `SameSite=Lax`, and also `Secure` when the URL is `https://`.
 
 Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: strict-origin-when-cross-origin`. A page on another origin cannot show CMS content, uploaded files included, in a frame. Set HSTS on the TLS proxy.
 
@@ -267,23 +258,20 @@ The client IP is the last `X-Forwarded-For` entry, so run the CMS behind a rever
 
 ## Media storage
 
-Single-node production can keep uploads on local disk. Compose mounts the named volume `media_data` at `/app/media`. Without a volume, uploads are lost when the container is replaced. Back up this volume together with the database.
+Single-node production can keep uploads on local disk. Compose mounts the named volume `media_data` at `/app/media`. Without a volume, uploads are lost when the container is replaced. `ops:backup` includes it.
 
-Use S3 or MinIO (set `MEDIA_STORAGE_BUCKET`) when running more than one replica or on a host without durable disk. Switching later does not move existing files.
+Use an S3-compatible service (set `MEDIA_STORAGE_BUCKET`) when running more than one replica or on a host without durable disk. Switching later does not move existing files. Objects land at `<instance>/<site>/<_objectKey>/<file>`. Without a public bucket or CDN route, Payload serves files at `/api/media/file/*`.
 
-## S3 and MinIO
+Use separate keys for the application, backups and restores; see the [operations guide](docs/OPERATIONS.md#media-storage).
 
-Leave `MEDIA_STORAGE_BUCKET` unset to store files on local disk under `media/`.
-
-To use the local MinIO profile:
+For development and tests, `docker-compose.s3.yml` runs a local MinIO server:
 
 ```sh
-docker compose --profile s3 up -d
+cp .env.minio.example .env.minio   # root credentials for MinIO only
+docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d
 ```
 
-Set the `MEDIA_STORAGE_*` values from `.env.example`. Objects land at `<instance>/<site>/<_objectKey>/<file>` in bucket `cms-media`.
-
-On nav-os, MinIO is internal-only. Without a public bucket or CDN route, Payload serves files at `/api/media/file/*`.
+Set the `MEDIA_STORAGE_*` values from `.env.example`.
 
 ## Extensions
 
@@ -440,6 +428,10 @@ On `publish`, `previousSlug` is sent when the slug that was published before thi
 **Known limitations:** a slug changed in another locale is not reported. An `unpublish` after a draft slug change does not carry the old published slug. Expire the collection tag on every event so old URLs do not stay cached.
 
 Keep a time-based ISR fallback, for example 3600 seconds. Do not fetch the CMS at request time for public pages. A failed regeneration keeps serving the stale page.
+
+## Security
+
+Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## Delivery
 
