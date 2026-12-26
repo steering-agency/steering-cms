@@ -168,11 +168,24 @@ export function start(
       }
     },
     kill: () => {
-      if (!exited && child.pid) process.kill(-child.pid, "SIGKILL");
+      if (!exited && child.pid) killGroup(child.pid);
     },
   };
   processes.push(run);
   return run;
+}
+
+/**
+ * Kills every process in a group. ESRCH means none is left, which is what was
+ * wanted: a process can be gone before its pipes have closed. Other errors are
+ * thrown.
+ */
+export function killGroup(pid: number): void {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
 }
 
 export const migrate = (project: string, url: string, ...words: string[]) =>
