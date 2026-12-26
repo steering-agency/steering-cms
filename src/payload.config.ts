@@ -21,12 +21,14 @@ import { Users } from "./collections/core/Users";
 import { buildExtensionCollections } from "./collections/extensions";
 import { healthz } from "./endpoints/healthz";
 import { previewContent } from "./endpoints/previewContent";
+import { readyz } from "./endpoints/readyz";
 import { env } from "./env";
 import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
 import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
 import { SiteSettings } from "./globals/SiteSettings";
 import { revalidateSiteTask } from "./jobs/revalidateSite.task";
+import { surviveDroppedConnections } from "./lib/databaseConnections";
 import { strictCommits, wholeBulkEdits } from "./lib/transactionIntegrity";
 
 const filename = fileURLToPath(import.meta.url);
@@ -89,7 +91,10 @@ const config = buildConfig({
     Footer,
     ...buildExtensionCollections(env.CMS_EXTENSIONS),
   ],
-  endpoints: [healthz, previewContent],
+  endpoints: [healthz, readyz, previewContent],
+  onInit: (payload) => {
+    surviveDroppedConnections(payload);
+  },
   jobs: {
     tasks: [revalidateSiteTask],
     autoRun: [{ cron: "*/5 * * * * *", queue: "default", limit: 20 }],
