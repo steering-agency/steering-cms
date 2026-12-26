@@ -246,6 +246,16 @@ export async function served(
   return found;
 }
 
+/** A key pair of `age`, the private key in a folder of its own. */
+export function ageKeys(): { identity: string; recipient: string } {
+  const identity = path.join(temporaryFolder(), "age.key");
+  execFileSync("age-keygen", ["-o", identity], { stdio: "pipe" });
+  const recipient = execFileSync("age-keygen", ["-y", identity], {
+    encoding: "utf8",
+  }).trim();
+  return { identity, recipient };
+}
+
 const which = (tool: string) =>
   execFileSync("sh", ["-c", `command -v ${tool}`], {
     encoding: "utf8",

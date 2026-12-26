@@ -12,6 +12,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import {
   copyFile,
+  lstat,
   mkdir,
   readdir,
   readFile,
@@ -22,6 +23,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import {
+  listFiles,
   NAME_PATTERN,
   PARTIAL,
   sha256File,
@@ -146,6 +148,8 @@ export async function copySealed(
   await writeRecord(target, record);
 }
 
+const REFUSED = "The archive holds something a backup never does.";
+
 /**
  * Decrypts a sealed set into `into`, which must be empty. Only plain files and
  * folders below it are accepted from the archive.
@@ -167,15 +171,15 @@ export async function unseal(
       "tar",
       spawn("tar", [flags, tarFile], { stdio: ["ignore", "pipe", "pipe"] }),
     ).then((text) => text.split("\n").filter(Boolean));
+  // Links show in the type character, or as ` -> `, which no stored name can
+  // hold. The words "link to" can be part of a file name.
   const plain = (await list("-tvf")).every(
-    (line) => /^[-d]/.test(line) && !/ -> | link to /.test(line),
+    (line) => /^[-d]/.test(line) && !line.includes(" -> "),
   );
   const inside = (await list("-tf")).every(
     (name) => !name.startsWith("/") && !name.split("/").includes(".."),
   );
-  if (!plain || !inside) {
-    throw new Error("The archive holds something a backup never does.");
-  }
+  if (!plain || !inside) throw new Error(REFUSED);
   const folder = path.join(into, path.basename(file, SEALED));
   await mkdir(folder, { mode: 0o700 });
   await finished(
@@ -185,6 +189,12 @@ export async function unseal(
     }),
   );
   await rm(tarFile);
+  // Not every `tar` lists a hard link as one, so look at what it wrote.
+  for (const name of await listFiles(folder)) {
+    if ((await lstat(path.join(folder, name))).nlink > 1) {
+      throw new Error(REFUSED);
+    }
+  }
   return folder;
 }
 

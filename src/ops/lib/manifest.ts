@@ -130,7 +130,8 @@ export async function writeSums(
 function readSums(text: string): Map<string, string> {
   const sums = new Map<string, string>();
   for (const line of text.split("\n").filter(Boolean)) {
-    const match = /^([0-9a-f]{64}) {2}(.+)$/.exec(line);
+    // A file name may hold any character but a newline, U+2028 included.
+    const match = /^([0-9a-f]{64}) {2}([^\n]+)$/.exec(line);
     if (!match) throw new Error(`${SUMS_FILE} is damaged.`);
     sums.set(match[2]!, match[1]!);
   }

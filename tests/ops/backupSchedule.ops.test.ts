@@ -7,6 +7,7 @@ import {
   appendFileSync,
   cpSync,
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -18,6 +19,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { localStore } from "../../src/ops/lib/mediaStore";
 import {
+  ageKeys,
   backup,
   expectConsistent,
   newProject,
@@ -60,11 +62,9 @@ beforeAll(async () => {
       }),
     );
   });
-  identity = path.join(temporaryFolder(), "age.key");
-  execFileSync("age-keygen", ["-o", identity], { stdio: "pipe" });
-  const recipient = execFileSync("age-keygen", ["-y", identity], {
-    encoding: "utf8",
-  }).trim();
+  const keys = ageKeys();
+  identity = keys.identity;
+  const { recipient } = keys;
   directory = temporaryFolder();
   offsite = temporaryFolder();
   env = { BACKUP_AGE_RECIPIENT: recipient, BACKUP_COPY_DIR: offsite };
@@ -92,6 +92,12 @@ function emptyTarget() {
     url: createDatabase().url,
     media: path.join(installation, "media"),
   };
+}
+
+/** No table and no file was written. */
+function expectUntouched(target: ReturnType<typeof emptyTarget>) {
+  expect(tableCount(target.url)).toBe(0);
+  expect(existsSync(target.media) ? readdirSync(target.media) : []).toEqual([]);
 }
 
 const restoreWith = (
@@ -158,9 +164,22 @@ describe("encrypted backups", () => {
     expect(result.output).toContain("identity=");
   });
 
-  it("refuse an archive holding a link", async () => {
+  it.each([
+    [
+      "a symbolic link",
+      (inside: string) =>
+        symlinkSync("/etc/hostname", path.join(inside, "link")),
+    ],
+    [
+      "a hard link",
+      (inside: string) => {
+        writeFileSync(path.join(inside, "file"), "x");
+        linkSync(path.join(inside, "file"), path.join(inside, "link"));
+      },
+    ],
+  ])("refuse an archive holding %s", async (_what, fill) => {
     const inside = temporaryFolder();
-    symlinkSync("/etc/hostname", path.join(inside, "link"));
+    fill(inside);
     const out = temporaryFolder();
     const tar = path.join(out, "x.tar");
     execFileSync("tar", ["-C", inside, "-cf", tar, "."]);
@@ -170,7 +189,7 @@ describe("encrypted backups", () => {
     const result = await restoreWith(target, file, identity);
     expect(result.code, result.output).toBe(1);
     expect(result.output).toContain("something a backup never does");
-    expect(tableCount(target.url)).toBe(0);
+    expectUntouched(target);
   });
 });
 

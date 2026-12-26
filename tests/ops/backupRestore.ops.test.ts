@@ -15,7 +15,9 @@ import {
   type MediaStore,
 } from "../../src/ops/lib/mediaStore";
 import {
+  ageKeys,
   backedUp,
+  backup,
   expectConsistent,
   newProject,
   owner,
@@ -24,6 +26,7 @@ import {
   restore,
   rows,
   served,
+  sets,
   temporaryFolder,
   whileServing,
 } from "./backupSupport";
@@ -35,6 +38,7 @@ import {
   dump,
   migrate,
   psql,
+  script,
 } from "./helpers";
 import * as s3 from "./s3";
 import {
@@ -354,6 +358,87 @@ describe.each(["local", "s3"] as const)("backup and restore, %s", (kind) => {
     ).done;
     expect(result.code, result.output).toBe(1);
     expect(result.output).toMatch(/Changed since the backup|different backups/);
+  });
+});
+
+/** Names an editor can give a file, which a backup must carry unchanged. */
+const NAMES = [
+  ["the words a tar listing uses for a link", "How to link to us.jpg"],
+  [
+    "a long Persian name with spaces",
+    "گزارش تصویری پیشرفت پروژه ساختمانی در شهر تهران برای مشتریان گرامی شرکت.jpg",
+  ],
+  ["a Unicode line separator", "line\u2028separator.jpg"],
+] as const;
+
+/** Every filename column of the media rows, with the recorded sizes. */
+const mediaRows = (url: string) =>
+  psql(url, "SELECT json_agg(m ORDER BY m.id) FROM media m");
+
+describe.each(["local", "s3"] as const)("an encrypted backup, %s", (kind) => {
+  const storage = STORAGE[kind];
+
+  it.each(NAMES)("restores a file named with %s", async (_what, name) => {
+    await storage.reset();
+    const sourceProject = newProject();
+    const targetProject = newProject();
+    const source = await ownedDatabase(sourceProject);
+    await whileServing(
+      sourceProject,
+      source,
+      storage.sourceEnv(),
+      async (base) => {
+        const api = await apiAs(base, owner());
+        const { doc: site } = await api<{ doc: { id: number } }>(
+          "POST",
+          "/api/sites",
+          { name: "alpha", slug: "alpha" },
+        );
+        const { doc } = await api<{ doc: { filename: string } }>(
+          "POST",
+          "/api/media?locale=fa",
+          upload(await image("jpeg"), name, "image/jpeg", {
+            site: site.id,
+            alt: "name",
+          }),
+        );
+        expect(doc.filename).toBe(name);
+      },
+    );
+    if (name.startsWith("گزارش")) {
+      expect(Buffer.byteLength(name)).toBeGreaterThan(100);
+    }
+
+    const { identity, recipient } = ageKeys();
+    const directory = temporaryFolder();
+    const made = await backup(sourceProject, source, directory, {
+      ...storage.backupEnv(),
+      BACKUP_AGE_RECIPIENT: recipient,
+    }).done;
+    expect(made.code, made.output).toBe(0);
+    const sealed = sets(directory).filter((file) => file.endsWith(".tar.age"));
+    expect(sealed).toHaveLength(1);
+
+    const target = createDatabase().url;
+    const restored = await script(
+      targetProject,
+      target,
+      "ops/restore",
+      [path.join(directory, sealed[0]!), `identity=${identity}`],
+      "",
+      storage.restoreEnv(),
+    ).done;
+    expect(restored.code, restored.output).toBe(0);
+    // Every name and recorded size, then every file's size and SHA-256.
+    expect(mediaRows(target)).toBe(mediaRows(source));
+    const files = await expectConsistent(
+      target,
+      storage.store("target", targetProject),
+    );
+    expect(files).toEqual(
+      await expectConsistent(source, storage.store("source", sourceProject)),
+    );
+    expect([...files.keys()].some((key) => key.endsWith(name))).toBe(true);
   });
 });
 
