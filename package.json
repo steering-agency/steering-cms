@@ -18,6 +18,8 @@
     "ops:preflight": "cross-env NODE_OPTIONS=--no-deprecation payload run src/ops/migrate.ts check",
     "ops:jobs": "cross-env NODE_OPTIONS=--no-deprecation payload run src/ops/jobs.ts",
     "ops:admin": "cross-env NODE_OPTIONS=--no-deprecation payload run src/ops/bootstrap-admin.ts",
+    "ops:backup": "cross-env NODE_OPTIONS=--no-deprecation payload run src/ops/backup.ts",
+    "ops:restore": "cross-env NODE_OPTIONS=--no-deprecation payload run src/ops/restore.ts",
     "migrate:create": "cross-env NODE_OPTIONS=--no-deprecation payload migrate:create",
     "generate:importmap": "cross-env NODE_OPTIONS=--no-deprecation payload generate:importmap",
     "generate:types": "cross-env NODE_OPTIONS=--no-deprecation payload generate:types",

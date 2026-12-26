@@ -76,6 +76,13 @@ const schema = z
     MEDIA_STORAGE_FORCE_PATH_STYLE: bool(false),
     MEDIA_STORAGE_PREFIX: optionalString,
     MEDIA_PUBLIC_BASE_URL: optionalUrl,
+    // Where `ops:backup` writes its sets.
+    BACKUP_DIR: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.string().default("backups"),
+    ),
+    // The commit an image was built from, noted in each backup.
+    APP_REVISION: optionalString,
     PREVIEW_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(600),
     // At most two minutes, so that job recovery's 15 minute limit holds whatever
     // each process is configured with.

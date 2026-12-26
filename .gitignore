@@ -11,6 +11,7 @@ next-env.d.ts
 !.env.example
 !.env.minio.example
 /media/
+/backups/
 *.log
 .DS_Store
 .idea/

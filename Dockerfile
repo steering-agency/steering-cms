@@ -24,7 +24,16 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 
 FROM deps AS migrate
+# Backups and restores run from this image. `pg_dump` must have the server's
+# major version, and this Alpine release has no PostgreSQL 16 client, so it
+# comes from an earlier one.
+RUN apk add --no-cache age \
+  && apk add --no-cache postgresql16-client \
+    --repository=https://dl-cdn.alpinelinux.org/alpine/v3.22/main \
+  && pg_dump --version | grep -q ' 16\.'
 COPY . .
+# A new named volume copies this ownership, whichever image mounts it first.
+RUN mkdir -p /app/media /app/backups && chown node:node /app/media /app/backups
 ENV NODE_ENV=production
 USER node
 CMD ["pnpm", "migrate"]

@@ -110,7 +110,7 @@ jobs:
   operations:
     name: Operations checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
@@ -145,5 +145,10 @@ jobs:
       # Random keys for a server that exists only for this job.
       - name: Start a disposable S3 server
         run: bash scripts/test-storage.sh ops-s3 http://127.0.0.1:9000 >> "$GITHUB_ENV"
+      - name: Mount a small disk for the disk-full test
+        run: |
+          mkdir "$RUNNER_TEMP/small"
+          sudo mount -t tmpfs -o size=1m,mode=1777 tmpfs "$RUNNER_TEMP/small"
+          echo "OPS_SMALL_DISK=$RUNNER_TEMP/small" >> "$GITHUB_ENV"
       - name: Operations tests
         run: pnpm test:ops

@@ -42,6 +42,44 @@ services:
     networks:
       - internal
 
+  # Backup and restore, run when asked for:
+  #   docker compose run --rm cms-ops pnpm ops:backup
+  # It gets the backup key, which can only read the bucket. A restore is given a
+  # key for its new, empty target on the command line; see docs/OPERATIONS.md.
+  cms-ops:
+    build:
+      context: .
+      target: migrate
+    image: ghcr.io/steering-agency/steering-cms-migrate:${CMS_TAG:-dev}
+    profiles: ["ops"]
+    restart: "no"
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
+      PAYLOAD_SECRET: ${PAYLOAD_SECRET:?}
+      CMS_PUBLIC_URL: ${CMS_PUBLIC_URL:-http://localhost:3000}
+      CMS_INSTANCE_ID: ${CMS_INSTANCE_ID:-local}
+      CMS_EXTENSIONS: ${CMS_EXTENSIONS:-}
+      CMS_CORS_ORIGINS: ${CMS_CORS_ORIGINS:-}
+      MEDIA_STORAGE_ENDPOINT: ${MEDIA_STORAGE_ENDPOINT:-}
+      MEDIA_STORAGE_REGION: ${MEDIA_STORAGE_REGION:-us-east-1}
+      MEDIA_STORAGE_BUCKET: ${MEDIA_STORAGE_BUCKET:-}
+      MEDIA_STORAGE_ACCESS_KEY_ID: ${MEDIA_BACKUP_ACCESS_KEY_ID:-}
+      MEDIA_STORAGE_SECRET_ACCESS_KEY: ${MEDIA_BACKUP_SECRET_ACCESS_KEY:-}
+      MEDIA_STORAGE_FORCE_PATH_STYLE: ${MEDIA_STORAGE_FORCE_PATH_STYLE:-false}
+      MEDIA_STORAGE_PREFIX: ${MEDIA_STORAGE_PREFIX:-}
+      BACKUP_DIR: /app/backups
+    volumes:
+      - media_data:/app/media
+      - backup_data:/app/backups
+    networks:
+      - internal
+      - edge
+
   cms:
     build:
       context: .
@@ -83,3 +121,4 @@ networks:
 volumes:
   postgres_data:
   media_data:
+  backup_data:
