@@ -63,7 +63,12 @@ const schema = z
     CMS_EXTENSIONS: csv,
     CMS_CORS_ORIGINS: csv,
     CMS_JOBS_AUTORUN: bool(true),
-    MEDIA_STORAGE_ENDPOINT: optionalString,
+    MEDIA_STORAGE_ENDPOINT: optionalString.refine(
+      (v) =>
+        v === undefined ||
+        (URL.canParse(v) && ["http:", "https:"].includes(new URL(v).protocol)),
+      "must be an http(s) URL",
+    ),
     MEDIA_STORAGE_REGION: z.string().default("us-east-1"),
     MEDIA_STORAGE_BUCKET: optionalString,
     MEDIA_STORAGE_ACCESS_KEY_ID: optionalString,
@@ -122,6 +127,25 @@ const schema = z
             message: "required when MEDIA_STORAGE_BUCKET is set",
           });
         }
+      }
+    }
+    // Without a bucket the other settings would be ignored, and uploads would
+    // quietly go to local disk.
+    if (!value.MEDIA_STORAGE_BUCKET) {
+      const given = (
+        [
+          "MEDIA_STORAGE_ENDPOINT",
+          "MEDIA_STORAGE_ACCESS_KEY_ID",
+          "MEDIA_STORAGE_SECRET_ACCESS_KEY",
+          "MEDIA_PUBLIC_BASE_URL",
+        ] as const
+      ).filter((key) => value[key]);
+      if (given.length > 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["MEDIA_STORAGE_BUCKET"],
+          message: `required when ${given.join(", ")} is set`,
+        });
       }
     }
     for (const key of value.CMS_EXTENSIONS) {

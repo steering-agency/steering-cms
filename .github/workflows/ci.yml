@@ -142,5 +142,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # `pg_dump` must have the server's major version.
       - run: pg_dump --version | grep -F " 16."
-      - name: Migration runner and migration tests
+      # Random keys for a server that exists only for this job.
+      - name: Start a disposable S3 server
+        run: bash scripts/test-storage.sh ops-s3 http://127.0.0.1:9000 >> "$GITHUB_ENV"
+      - name: Operations tests
         run: pnpm test:ops

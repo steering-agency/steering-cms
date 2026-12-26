@@ -32,6 +32,7 @@
     "test:ops": "vitest run --config ./vitest.ops.config.mts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1194.0",
     "@payloadcms/db-postgres": "3.97.0",
     "@payloadcms/next": "3.97.0",
     "@payloadcms/plugin-multi-tenant": "3.97.0",

@@ -74,58 +74,6 @@ services:
       retries: 3
       start_period: 20s
 
-  minio:
-    profiles: ["s3"]
-    image: cgr.dev/chainguard/minio@sha256:0e37bf3b452dbea1f62d0782961a91304e051460f3b87cfd6bc65a5acdd66560
-    command: ["server", "/data", "--console-address", ":9001"]
-    restart: unless-stopped
-    mem_limit: 1g
-    environment:
-      MINIO_ROOT_USER: ${MEDIA_STORAGE_ACCESS_KEY_ID:-cms-media-root}
-      MINIO_ROOT_PASSWORD: ${MEDIA_STORAGE_SECRET_ACCESS_KEY:-cms-media-dev-secret}
-    volumes:
-      - minio_data:/data
-    networks:
-      - internal
-    healthcheck:
-      test:
-        - CMD
-        - /bin/bash
-        - -c
-        - |
-          exec 3<>/dev/tcp/127.0.0.1/9000 || exit 1
-          printf 'GET /minio/health/live HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' >&3
-          IFS= read -r status <&3
-          case "$$status" in
-            *" 200 "*) exit 0 ;;
-            *) exit 1 ;;
-          esac
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-
-  minio-init:
-    profiles: ["s3"]
-    image: cgr.dev/chainguard/minio-client@sha256:d2817986e3aae7ba8d7e2bbbd39f190a08efa787183dedac8b027aa4e614a453
-    restart: "no"
-    mem_limit: 256m
-    entrypoint: ["/bin/bash", "/etc/minio/init.sh"]
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      MINIO_ROOT_USER: ${MEDIA_STORAGE_ACCESS_KEY_ID:-cms-media-root}
-      MINIO_ROOT_PASSWORD: ${MEDIA_STORAGE_SECRET_ACCESS_KEY:-cms-media-dev-secret}
-      MEDIA_STORAGE_BUCKET: ${MEDIA_STORAGE_BUCKET:-cms-media}
-      MEDIA_STORAGE_ACCESS_KEY_ID: ${MEDIA_STORAGE_ACCESS_KEY_ID:-cms-media-app}
-      MEDIA_STORAGE_SECRET_ACCESS_KEY: ${MEDIA_STORAGE_SECRET_ACCESS_KEY:-cms-media-dev-secret}
-    volumes:
-      - ./docker/minio/init.sh:/etc/minio/init.sh:ro
-      - ./docker/minio/policy.json:/etc/minio/policy.json:ro
-    networks:
-      - internal
-
 networks:
   internal:
     internal: true
@@ -135,4 +83,3 @@ networks:
 volumes:
   postgres_data:
   media_data:
-  minio_data:

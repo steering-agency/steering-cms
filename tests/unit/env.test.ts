@@ -75,6 +75,52 @@ describe("webhook timeout", () => {
   });
 });
 
+describe("media storage settings", () => {
+  const storage = {
+    MEDIA_STORAGE_BUCKET: "cms-media",
+    MEDIA_STORAGE_ACCESS_KEY_ID: "app",
+    MEDIA_STORAGE_SECRET_ACCESS_KEY: "app-secret",
+  };
+  const parse = (values: Record<string, string>) => () =>
+    parseEnv({ ...base, ...values });
+
+  it("accepts local disk, and a bucket with its key", () => {
+    expect(parse({})).not.toThrow();
+    expect(parse(storage)).not.toThrow();
+    for (const url of ["http://minio:9000", "https://s3.example.com"]) {
+      expect(
+        parse({ ...storage, MEDIA_STORAGE_ENDPOINT: url }),
+        url,
+      ).not.toThrow();
+    }
+  });
+
+  it("refuses an endpoint that is not an http(s) URL", () => {
+    for (const url of ["minio:9000", "s3://cms-media", "not a url"]) {
+      expect(parse({ ...storage, MEDIA_STORAGE_ENDPOINT: url }), url).toThrow(
+        /MEDIA_STORAGE_ENDPOINT/,
+      );
+    }
+  });
+
+  it("refuses storage settings without a bucket", () => {
+    for (const [name, value] of [
+      ["MEDIA_STORAGE_ENDPOINT", "http://minio:9000"],
+      ["MEDIA_STORAGE_ACCESS_KEY_ID", "app"],
+      ["MEDIA_STORAGE_SECRET_ACCESS_KEY", "app-secret"],
+      ["MEDIA_PUBLIC_BASE_URL", "https://media.example.com"],
+    ] as const) {
+      expect(parse({ [name]: value }), name).toThrow(
+        new RegExp(`MEDIA_STORAGE_BUCKET: required when ${name} is set`),
+      );
+    }
+    // Set but empty is how Compose passes a variable that is not set.
+    expect(
+      parse({ MEDIA_STORAGE_ENDPOINT: "", MEDIA_STORAGE_ACCESS_KEY_ID: "" }),
+    ).not.toThrow();
+  });
+});
+
 describe("login cookie", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
