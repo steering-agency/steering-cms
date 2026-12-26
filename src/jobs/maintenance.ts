@@ -6,9 +6,12 @@
  *   cancelled one some days after its last change (30 and 90 by default).
  * - A job still marked running after the recovery limit is returned to
  *   waiting. It is delivered again with the same event ID.
+ *
+ * Nothing is returned or deleted while outbound delivery is on hold.
  */
 import type { Payload } from "payload";
 import { env } from "../env";
+import { HELD_MESSAGE, isHeld } from "../lib/outboundHold";
 import { DNS_LOOKUP_TIMEOUT_MS } from "../lib/urlPolicy";
 
 export const MIN_RECOVERY_MS = 15 * 60_000;
@@ -205,10 +208,15 @@ export async function countJobs(
   };
 }
 
+async function refuseWhileHeld(payload: Payload): Promise<void> {
+  if (await isHeld(payload)) throw new Error(HELD_MESSAGE);
+}
+
 export async function releaseInterrupted(
   payload: Payload,
   { limitMs }: { limitMs?: number } = {},
 ): Promise<number> {
+  await refuseWhileHeld(payload);
   const sql = sqlOf(payload);
   const settings = await jobSettings(payload);
   const limit = limitMs ?? recoveryLimitMs(settings.webhookTimeoutMs);
@@ -218,6 +226,7 @@ export async function releaseInterrupted(
 }
 
 export async function pruneFinished(payload: Payload) {
+  await refuseWhileHeld(payload);
   return pruneJobs(sqlOf(payload), await jobSettings(payload));
 }
 
@@ -237,6 +246,7 @@ export function startJobMaintenance(
     if (running) return;
     running = true;
     try {
+      if (await isHeld(payload)) return;
       const released = await releaseInterrupted(payload, { limitMs });
       const deleted = await pruneFinished(payload);
       if (released + deleted.succeeded + deleted.failed > 0) {

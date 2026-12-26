@@ -30,6 +30,7 @@ import { SiteSettings } from "./globals/SiteSettings";
 import { setUpJobMaintenance } from "./jobs/maintenance";
 import { revalidateSiteTask } from "./jobs/revalidateSite.task";
 import { surviveDroppedConnections } from "./lib/databaseConnections";
+import { isHeld } from "./lib/outboundHold";
 import { strictCommits, wholeBulkEdits } from "./lib/transactionIntegrity";
 
 const filename = fileURLToPath(import.meta.url);
@@ -49,6 +50,8 @@ const config = buildConfig({
   cors: env.CMS_CORS_ORIGINS,
   csrf: [env.CMS_PUBLIC_URL, ...env.CMS_CORS_ORIGINS],
   graphQL: { disable: true },
+  // A restored copy, for example, must not report to anyone.
+  telemetry: false,
   db: strictCommits(
     postgresAdapter({
       pool: { connectionString: env.DATABASE_URI },
@@ -100,10 +103,12 @@ const config = buildConfig({
   jobs: {
     tasks: [revalidateSiteTask],
     autoRun: [{ cron: "*/5 * * * * *", queue: "default", limit: 20 }],
-    shouldAutoRun: () => env.CMS_JOBS_AUTORUN,
+    shouldAutoRun: async (payload) =>
+      env.CMS_JOBS_AUTORUN && !(await isHeld(payload)),
     deleteJobOnComplete: false,
     access: {
-      run: superAdminOnly,
+      run: async ({ req }) =>
+        superAdminOnly({ req }) && !(await isHeld(req.payload)),
       queue: superAdminOnly,
       cancel: superAdminOnly,
     },

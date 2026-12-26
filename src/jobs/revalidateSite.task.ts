@@ -1,6 +1,7 @@
 import type { TaskConfig } from "payload";
 import { env } from "@/env";
 import { getSiteSecrets } from "@/lib/siteSecrets";
+import { HELD_MESSAGE, isHeld } from "@/lib/outboundHold";
 import { logWebhookFailure, originOf } from "@/lib/logger";
 import { checkResolvedTarget, validateOutboundUrl } from "@/lib/urlPolicy";
 import { sendWebhook, WebhookDeliveryError } from "@/lib/webhook/send";
@@ -72,6 +73,9 @@ export const revalidateSiteTask: TaskConfig<"revalidateSite"> = {
       locale: input.locale ?? null,
       event: input.event,
     });
+
+    // The last guard: whatever started this job, a held database sends nothing.
+    if (await isHeld(req.payload)) throw new Error(HELD_MESSAGE);
 
     try {
       const result = await sendWebhook({

@@ -7,6 +7,7 @@
  *     limit=<ms>              with that recovery limit instead of the real one
  *   user=<email> role=<role>  creates a user of the first site, as a script would
  *   seed=<url> jobs=<count>   a site sending to that address, and queued webhooks
+ *   run                       runs waiting jobs directly, past every runner check
  *
  * Every result is printed as one `HARNESS <json>` line.
  */
@@ -53,6 +54,14 @@ if (target) {
     eventIds.push(eventId);
   }
   print({ siteId: site.id, eventIds });
+}
+
+if (words.includes("run")) {
+  const payload = await getPayload({ config, disableOnInit: true });
+  const result = await payload.jobs.run({ limit: 100 });
+  print({
+    statuses: Object.values(result.jobStatus ?? {}).map((s) => s.status),
+  });
 }
 
 if (words.includes("serve")) {
