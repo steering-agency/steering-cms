@@ -72,7 +72,17 @@ const schema = z
     MEDIA_STORAGE_PREFIX: optionalString,
     MEDIA_PUBLIC_BASE_URL: optionalUrl,
     PREVIEW_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(600),
-    WEBHOOK_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+    // At most two minutes, so that job recovery's 15 minute limit holds whatever
+    // each process is configured with.
+    WEBHOOK_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .max(120_000)
+      .default(5000),
+    // How long finished jobs are kept.
+    CMS_JOBS_KEEP_SUCCEEDED_DAYS: int(30, 1),
+    CMS_JOBS_KEEP_FAILED_DAYS: int(90, 1),
     MEDIA_MAX_FILE_BYTES: int(50 * 1024 * 1024, 1),
     // Requests per minute per client IP. 0 disables a bucket.
     RATE_LIMIT_AUTH_PER_MINUTE: int(10, 0),

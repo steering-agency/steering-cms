@@ -56,6 +56,25 @@ describe("production environment guards", () => {
   });
 });
 
+describe("webhook timeout", () => {
+  const timeout = (value: string) => () =>
+    parseEnv({ ...base, WEBHOOK_TIMEOUT_MS: value });
+
+  it("accepts two minutes and refuses anything longer", () => {
+    expect(timeout("120000")().WEBHOOK_TIMEOUT_MS).toBe(120_000);
+    for (const value of ["120001", "3600000"]) {
+      expect(timeout(value), value).toThrow(/WEBHOOK_TIMEOUT_MS/);
+      expect(production({ WEBHOOK_TIMEOUT_MS: value }), value).toThrow(
+        /WEBHOOK_TIMEOUT_MS/,
+      );
+    }
+  });
+
+  it("is five seconds when not set", () => {
+    expect(parseEnv(base).WEBHOOK_TIMEOUT_MS).toBe(5000);
+  });
+});
+
 describe("login cookie", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
