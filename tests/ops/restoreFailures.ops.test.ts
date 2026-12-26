@@ -420,6 +420,49 @@ describe("a failed or interrupted backup leaves no set", () => {
     expect(sets(directory)).toEqual([]);
   });
 
+  it("when a file is removed during the copy, on both attempts", async () => {
+    const installation = await copy();
+    const directory = temporaryFolder();
+    const file = path.join(installation.media, "photo.jpg");
+    // Gone when the copy starts, and back before the second attempt looks.
+    const result = await backup(
+      installation.project,
+      installation.url,
+      directory,
+      shims({
+        pg_dump: `"$REAL" "$@" || exit 1
+case "$*" in *--snapshot=*) mv '${file}' '${file}.away'
+(sleep 1; mv '${file}.away' '${file}') >/dev/null 2>&1 &
+;; esac`,
+      }),
+    ).done;
+    expect(result.code, result.output).toBe(1);
+    expect(result.output.match(/Trying once more/g)).toHaveLength(1);
+    expect(result.output).toContain(
+      "Backup failed. A file was removed during the backup: photo.jpg",
+    );
+    expect(sets(directory)).toEqual([]);
+  });
+
+  it("at once when a file that is there cannot be read", async () => {
+    const installation = await copy();
+    const directory = temporaryFolder();
+    const file = path.join(installation.media, "photo.jpg");
+    const result = await backup(
+      installation.project,
+      installation.url,
+      directory,
+      shims({
+        pg_dump: `"$REAL" "$@" || exit 1
+case "$*" in *--snapshot=*) rm '${file}' && mkdir '${file}';; esac`,
+      }),
+    ).done;
+    expect(result.code, result.output).toBe(1);
+    expect(result.output).toContain("EISDIR");
+    expect(result.output).not.toContain("Trying once more");
+    expect(sets(directory)).toEqual([]);
+  });
+
   it("succeeds on the second try when a record changed once", async () => {
     const installation = await copy();
     const directory = temporaryFolder();

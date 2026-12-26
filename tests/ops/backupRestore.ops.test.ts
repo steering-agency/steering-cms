@@ -3,8 +3,15 @@
  * same rows, files, accounts, tokens and preview links. Run on local disk and
  * on S3 storage with the keys each step is meant to have.
  */
-import { copyFileSync, cpSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPreviewToken } from "../../src/lib/preview/token";
 import { HOLD_KEY } from "../../src/lib/outboundHold";
@@ -27,6 +34,7 @@ import {
   rows,
   served,
   sets,
+  shims,
   temporaryFolder,
   whileServing,
 } from "./backupSupport";
@@ -39,6 +47,7 @@ import {
   migrate,
   psql,
   script,
+  waitUntil,
 } from "./helpers";
 import * as s3 from "./s3";
 import {
@@ -441,6 +450,108 @@ describe.each(["local", "s3"] as const)("an encrypted backup, %s", (kind) => {
     expect([...files.keys()].some((key) => key.endsWith(name))).toBe(true);
   });
 });
+
+describe.each(["local", "s3"] as const)(
+  "media replaced and deleted during a backup, %s",
+  (kind) => {
+    const storage = STORAGE[kind];
+
+    it("is tried once more, and restores as it then was", async () => {
+      await storage.reset();
+      const sourceProject = newProject();
+      const targetProject = newProject();
+      const source = await ownedDatabase(sourceProject);
+      const directory = temporaryFolder();
+      const hold = temporaryFolder();
+      const held = path.join(hold, "held");
+      const go = path.join(hold, "go");
+      const replacement = await image("jpeg", 1300, 700);
+
+      const { result, replacedId, deletedId } = await whileServing(
+        sourceProject,
+        source,
+        storage.sourceEnv(),
+        async (base) => {
+          const api = await apiAs(base, owner());
+          const { doc: site } = await api<{ doc: { id: number } }>(
+            "POST",
+            "/api/sites",
+            { name: "alpha", slug: "alpha" },
+          );
+          const add = async (name: string) =>
+            (
+              await api<{ doc: { id: number } }>(
+                "POST",
+                "/api/media?locale=fa",
+                upload(await image("jpeg", 1300, 700), name, "image/jpeg", {
+                  site: site.id,
+                  alt: name,
+                }),
+              )
+            ).doc.id;
+          const replacedId = await add("replaced.jpg");
+          const deletedId = await add("deleted.jpg");
+
+          // The first dump waits, after the snapshot and the first file check.
+          const run = backup(sourceProject, source, directory, {
+            ...storage.backupEnv(),
+            ...shims({
+              pg_dump: `case "$*" in *--snapshot=*) if [ ! -e '${held}' ]; then : > '${held}'
+n=0; while [ ! -e '${go}' ] && [ $n -lt 600 ]; do sleep 0.2; n=$((n+1)); done; fi;; esac
+exec "$REAL" "$@"`,
+            }),
+          });
+          try {
+            await waitUntil(() => existsSync(held), "the dump to be held");
+            await api(
+              "PATCH",
+              `/api/media/${replacedId}?locale=fa`,
+              upload(replacement, "replacement.jpg", "image/jpeg", {}),
+            );
+            await api("DELETE", `/api/media/${deletedId}`);
+          } finally {
+            writeFileSync(go, "");
+          }
+          return { result: await run.done, replacedId, deletedId };
+        },
+      );
+
+      expect(result.code, result.output).toBe(0);
+      expect(result.output.match(/Trying once more/g)).toHaveLength(1);
+      expect(result.output).toContain("removed during the backup");
+      expect(sets(directory)).toHaveLength(1);
+
+      const target = createDatabase().url;
+      const restored = await restore(
+        targetProject,
+        target,
+        path.join(directory, sets(directory)[0]!),
+        storage.restoreEnv(),
+      ).done;
+      expect(restored.code, restored.output).toBe(0);
+      expect(mediaRows(target)).toBe(mediaRows(source));
+      expect(
+        psql(target, `SELECT count(*) FROM media WHERE id = ${deletedId}`),
+      ).toBe("0");
+      expect(
+        psql(target, `SELECT filename FROM media WHERE id = ${replacedId}`),
+      ).toBe("replacement.jpg");
+      // Nothing missing and nothing extra, on both sides.
+      const store = storage.store("target", targetProject);
+      const files = await expectConsistent(target, store);
+      expect(files).toEqual(
+        await expectConsistent(source, storage.store("source", sourceProject)),
+      );
+      const keys = [...files.keys()];
+      expect(keys.filter((key) => key.includes("deleted"))).toEqual([]);
+      expect(keys.filter((key) => key.includes("replaced"))).toEqual([]);
+      const key = keys.find((entry) => entry.endsWith("replacement.jpg"))!;
+      expect(files.get(key)).toBe(
+        createHash("sha256").update(replacement).digest("hex"),
+      );
+    });
+  },
+);
 
 describe("a backup taken while editors work", () => {
   it("matches one moment: every file it names, and no other", async () => {

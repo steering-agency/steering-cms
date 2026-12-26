@@ -13,8 +13,9 @@
  * the copy read back. A set that is not encrypted must not leave the host.
  *
  * The dump, the row counts and the list of files all come from one database
- * snapshot, so editing can go on. A file that is missing, or that changed after
- * the snapshot, is tried once more with a new snapshot; then the backup fails.
+ * snapshot, so editing can go on. A file that is missing or removed, or that
+ * changed after the snapshot, is tried once more with a new snapshot; then the
+ * backup fails.
  * The set holds password hashes and site secrets: protect it.
  *
  * `payload run` ends with exit code 0, so every failure here exits itself.
@@ -187,17 +188,30 @@ async function copyFileToSet(
   await mkdir(path.dirname(target), { recursive: true });
   const hash = createHash("sha256");
   let copied = 0;
-  await pipeline(
-    await store.read(key),
-    new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        hash.update(chunk);
-        copied += chunk.length;
-        done(null, chunk);
-      },
-    }),
-    createWriteStream(target),
-  );
+  try {
+    await pipeline(
+      await store.read(key),
+      new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          hash.update(chunk);
+          copied += chunk.length;
+          done(null, chunk);
+        },
+      }),
+      createWriteStream(target),
+    );
+  } catch (error) {
+    // Replacing or deleting media removes its files: the store says whether
+    // that happened. Any other failure, and one it cannot answer, stands.
+    const removed = await store.head(key).then(
+      (found) => found === null,
+      () => false,
+    );
+    if (removed) {
+      throw new Changed(`A file was removed during the backup: ${key}`);
+    }
+    throw error;
+  }
   if (copied !== size) throw new Changed(`A file changed while read: ${key}`);
   return { key, size, sha256: hash.digest("hex"), type };
 }

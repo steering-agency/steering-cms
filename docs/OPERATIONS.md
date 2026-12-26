@@ -122,7 +122,7 @@ A backup set holds the database and every media file it names, both taken from o
 
 `prune` keeps the newest verified set of each of the last 14 days that have one, every set of the last 48 hours, and each upgrade's set until a later upgrade is confirmed. It deletes nothing when the last backup did not succeed, never deletes the newest verified set, and never deletes a set that does not verify: it reports it for you to look at.
 
-A backup fails, and leaves no set, when a file is missing or has another size than recorded. If files change while it runs, it tries once more with a new snapshot before it gives up.
+When a file is missing, has another size than recorded, or is changed, replaced or deleted while the backup runs, the backup tries once more with a new snapshot. If that fails too, it gives up and leaves no set. A file that is there but cannot be read fails the backup at once.
 
 `age` shows that a set is undamaged. It does not show who made it: anyone with the public key can make one. Protect the off-host folder, and prefer storage that keeps deleted versions.
 
