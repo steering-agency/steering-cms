@@ -95,11 +95,23 @@ export function createProject(
   return root;
 }
 
+/** Adds the server harness of `fixtures/harness.ts` to a private copy. */
+export function addHarness(project: string): string {
+  cpSync(
+    path.join(REPO, "tests/ops/fixtures/harness.ts"),
+    path.join(project, "src/ops-harness.ts"),
+  );
+  return project;
+}
+
 export type Run = {
   done: Promise<{ code: number | null; output: string }>;
   output: () => string;
   waitFor: (text: string) => Promise<void>;
   kill: () => void;
+  /** Ends standard input after writing `text` to it. */
+  input: (text: string) => void;
+  pid: number | undefined;
 };
 
 /** Starts a Payload command in its own process group. */
@@ -108,11 +120,13 @@ export function start(
   url: string,
   command: string[],
   env: Record<string, string> = {},
+  /** Keep standard input open for `input`. Otherwise it is at its end. */
+  piped = false,
 ): Run {
   const child = spawn(process.execPath, [PAYLOAD_BIN, ...command], {
     cwd: project,
     detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [piped ? "pipe" : "ignore", "pipe", "pipe"],
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
@@ -127,8 +141,10 @@ export function start(
   });
   let output = "";
   let exited = false;
-  child.stdout.on("data", (chunk) => (output += String(chunk)));
-  child.stderr.on("data", (chunk) => (output += String(chunk)));
+  // A process that exits without reading must not fail the test run.
+  child.stdin?.on("error", () => {});
+  child.stdout!.on("data", (chunk) => (output += String(chunk)));
+  child.stderr!.on("data", (chunk) => (output += String(chunk)));
   const done = new Promise<{ code: number | null; output: string }>(
     (resolve) => {
       child.on("close", (code) => {
@@ -140,6 +156,8 @@ export function start(
   const run: Run = {
     done,
     output: () => output,
+    pid: child.pid,
+    input: (text) => child.stdin?.end(text),
     waitFor: async (text) => {
       const deadline = Date.now() + 120_000;
       while (!output.includes(text)) {
@@ -159,6 +177,57 @@ export function start(
 
 export const migrate = (project: string, url: string, ...words: string[]) =>
   start(project, url, ["run", "src/ops/migrate.ts", ...words]);
+
+/** An operator script, with `input` on its standard input. */
+export function script(
+  project: string,
+  url: string,
+  name: string,
+  words: string[],
+  input = "",
+  env: Record<string, string> = {},
+): Run {
+  const command = ["run", `src/${name}.ts`, ...words];
+  const run = start(project, url, command, env, true);
+  run.input(input);
+  return run;
+}
+
+/** What a harness process printed last. */
+export function harnessResult<T>(output: string): T {
+  const line = output
+    .split("\n")
+    .filter((entry) => entry.startsWith("HARNESS "))
+    .at(-1);
+  if (!line) throw new Error(`no harness result:\n${output}`);
+  return JSON.parse(line.slice("HARNESS ".length)) as T;
+}
+
+/** Runs the harness server and returns its address. */
+export async function serve(
+  project: string,
+  url: string,
+  env: Record<string, string> = {},
+  words: string[] = [],
+): Promise<Run & { base: string }> {
+  const command = ["run", "src/ops-harness.ts", "serve", ...words];
+  const run = start(project, url, command, env);
+  await run.waitFor('HARNESS {"port":');
+  const { port } = harnessResult<{ port: number }>(run.output());
+  return { ...run, base: `http://127.0.0.1:${port}` };
+}
+
+export async function waitUntil(
+  condition: () => boolean | Promise<boolean>,
+  what: string,
+  timeoutMs = 60_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
 
 export async function cleanUp(): Promise<void> {
   for (const run of processes.splice(0)) {
