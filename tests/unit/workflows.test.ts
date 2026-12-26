@@ -130,6 +130,12 @@ describe("pinned images", () => {
     expect(new Set(found).size).toBe(1);
   });
 
+  it("pins the Dockerfile frontend", () => {
+    expect(read("Dockerfile").split("\n")[0]).toMatch(
+      /^# syntax=docker\/dockerfile:1@sha256:[0-9a-f]{64}$/,
+    );
+  });
+
   it("runs the verification helper on the image the release is built on", () => {
     const base = digests("Dockerfile", "node:24-alpine");
     expect(base).toHaveLength(1);
