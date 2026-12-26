@@ -139,6 +139,20 @@ describe("pinned images", () => {
   });
 });
 
+describe("the quick start", () => {
+  it("has a value in .env.example for every variable Compose requires", () => {
+    const required = [
+      ...code(read("docker-compose.yml")).matchAll(/\$\{([A-Z0-9_]+):?\?/g),
+    ].map((match) => match[1]!);
+    expect(required).toContain("PAYLOAD_SECRET");
+    const example = read(".env.example");
+    const unset = [...new Set(required)].filter(
+      (name) => !new RegExp(`^${name}=.+$`, "m").test(example),
+    );
+    expect(unset).toEqual([]);
+  });
+});
+
 describe("storage keys in Compose", () => {
   // The CMS service reads the whole .env, which also holds the other keys.
   const cms = read("docker-compose.yml")

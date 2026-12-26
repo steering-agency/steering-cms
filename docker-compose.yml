@@ -117,7 +117,10 @@ services:
       <<: *job-settings
       DATABASE_URI: postgres://cms:${POSTGRES_PASSWORD:?}@postgres:5432/cms
       NODE_ENV: production
-      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:?make one with openssl rand -base64 32}
+      # A production server refuses to start without its own key; make one with
+      # `openssl rand -base64 32`. Not `:?`: that would stop every Compose
+      # command, also the ones that start no server.
+      NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}
       # `.env` also holds the keys of other roles. The CMS does not get them.
       MEDIA_BACKUP_ACCESS_KEY_ID: ""
       MEDIA_BACKUP_SECRET_ACCESS_KEY: ""
