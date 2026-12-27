@@ -1,0 +1,66 @@
+# A local S3-compatible server for development and tests only. It is not a
+# production storage service: use a supported provider there.
+#
+#   cp .env.minio.example .env.minio   # then fill it in
+#   docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d
+#
+# The root credentials stay in .env.minio, which only these two services read.
+# The CMS gets the application key of one bucket, from .env.
+
+services:
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:0e37bf3b452dbea1f62d0782961a91304e051460f3b87cfd6bc65a5acdd66560
+    command: ["server", "/data", "--console-address", ":9001"]
+    restart: unless-stopped
+    mem_limit: 1g
+    env_file:
+      - .env.minio
+    volumes:
+      - minio_data:/data
+    networks:
+      - internal
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/9000 || exit 1
+          printf 'GET /minio/health/live HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' >&3
+          IFS= read -r status <&3
+          case "$$status" in
+            *" 200 "*) exit 0 ;;
+            *) exit 1 ;;
+          esac
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Creates the bucket and the identities named below. Safe to run again, which
+  # also re-enables a key that was disabled.
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:d2817986e3aae7ba8d7e2bbbd39f190a08efa787183dedac8b027aa4e614a453
+    restart: "no"
+    mem_limit: 256m
+    entrypoint: ["/bin/bash", "/etc/minio/init.sh"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    env_file:
+      - .env.minio
+    environment:
+      MEDIA_STORAGE_BUCKET: ${MEDIA_STORAGE_BUCKET:?set MEDIA_STORAGE_BUCKET}
+      MEDIA_STORAGE_ACCESS_KEY_ID: ${MEDIA_STORAGE_ACCESS_KEY_ID:-}
+      MEDIA_STORAGE_SECRET_ACCESS_KEY: ${MEDIA_STORAGE_SECRET_ACCESS_KEY:-}
+      MEDIA_BACKUP_ACCESS_KEY_ID: ${MEDIA_BACKUP_ACCESS_KEY_ID:-}
+      MEDIA_BACKUP_SECRET_ACCESS_KEY: ${MEDIA_BACKUP_SECRET_ACCESS_KEY:-}
+      MEDIA_RESTORE_ACCESS_KEY_ID: ${MEDIA_RESTORE_ACCESS_KEY_ID:-}
+      MEDIA_RESTORE_SECRET_ACCESS_KEY: ${MEDIA_RESTORE_SECRET_ACCESS_KEY:-}
+    volumes:
+      - ./docker/minio:/etc/minio:ro
+    networks:
+      - internal
+
+volumes:
+  minio_data:

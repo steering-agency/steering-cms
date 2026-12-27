@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 ARG NODE_IMAGE=node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 
@@ -24,8 +24,27 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 
 FROM deps AS migrate
+# Backups and restores run from this image. `pg_dump` must have the server's
+# major version, and this Alpine release has no PostgreSQL 16 client, so it
+# comes from an earlier one.
+RUN apk add --no-cache age \
+  && apk add --no-cache postgresql16-client \
+    --repository=https://dl-cdn.alpinelinux.org/alpine/v3.22/main \
+  && pg_dump --version | grep -q ' 16\.'
 COPY . .
+# A new named volume copies this ownership, whichever image mounts it first.
+RUN mkdir -p /app/media /app/backups /app/offsite \
+  && chown node:node /app/media /app/backups /app/offsite
 ENV NODE_ENV=production
+# What this image is. A backup records both.
+ARG APP_VERSION=dev
+ARG VCS_REF=unknown
+ARG SOURCE_URL=https://github.com/steering-agency/steering-cms
+ENV APP_VERSION=$APP_VERSION
+ENV APP_REVISION=$VCS_REF
+LABEL org.opencontainers.image.source=$SOURCE_URL
+LABEL org.opencontainers.image.version=$APP_VERSION
+LABEL org.opencontainers.image.revision=$VCS_REF
 USER node
 CMD ["pnpm", "migrate"]
 
@@ -37,6 +56,7 @@ ARG APP_VERSION=dev
 ENV APP_VERSION=$APP_VERSION
 ARG SOURCE_URL=https://github.com/steering-agency/steering-cms
 ARG VCS_REF=unknown
+ENV APP_REVISION=$VCS_REF
 LABEL org.opencontainers.image.source=$SOURCE_URL
 LABEL org.opencontainers.image.version=$APP_VERSION
 LABEL org.opencontainers.image.revision=$VCS_REF

@@ -63,7 +63,12 @@ const schema = z
     CMS_EXTENSIONS: csv,
     CMS_CORS_ORIGINS: csv,
     CMS_JOBS_AUTORUN: bool(true),
-    MEDIA_STORAGE_ENDPOINT: optionalString,
+    MEDIA_STORAGE_ENDPOINT: optionalString.refine(
+      (v) =>
+        v === undefined ||
+        (URL.canParse(v) && ["http:", "https:"].includes(new URL(v).protocol)),
+      "must be an http(s) URL",
+    ),
     MEDIA_STORAGE_REGION: z.string().default("us-east-1"),
     MEDIA_STORAGE_BUCKET: optionalString,
     MEDIA_STORAGE_ACCESS_KEY_ID: optionalString,
@@ -71,6 +76,24 @@ const schema = z
     MEDIA_STORAGE_FORCE_PATH_STYLE: bool(false),
     MEDIA_STORAGE_PREFIX: optionalString,
     MEDIA_PUBLIC_BASE_URL: optionalUrl,
+    // Where `ops:backup` writes its sets.
+    BACKUP_DIR: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.string().default("backups"),
+    ),
+    // An `age` public key, classic or post-quantum. Backup sets are encrypted
+    // to it.
+    BACKUP_AGE_RECIPIENT: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z
+        .string()
+        .regex(/^age1[0-9a-z]{58,}$/, "expected an age public key (age1…)")
+        .optional(),
+    ),
+    // Where encrypted sets are copied to: storage off this host.
+    BACKUP_COPY_DIR: optionalString,
+    // The commit an image was built from, noted in each backup.
+    APP_REVISION: optionalString,
     PREVIEW_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(600),
     // At most two minutes, so that job recovery's 15 minute limit holds whatever
     // each process is configured with.
@@ -124,6 +147,33 @@ const schema = z
         }
       }
     }
+    // Without a bucket the other settings would be ignored, and uploads would
+    // quietly go to local disk.
+    if (!value.MEDIA_STORAGE_BUCKET) {
+      const given = (
+        [
+          "MEDIA_STORAGE_ENDPOINT",
+          "MEDIA_STORAGE_ACCESS_KEY_ID",
+          "MEDIA_STORAGE_SECRET_ACCESS_KEY",
+          "MEDIA_PUBLIC_BASE_URL",
+        ] as const
+      ).filter((key) => value[key]);
+      if (given.length > 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["MEDIA_STORAGE_BUCKET"],
+          message: `required when ${given.join(", ")} is set`,
+        });
+      }
+    }
+    if (value.BACKUP_COPY_DIR && !value.BACKUP_AGE_RECIPIENT) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["BACKUP_AGE_RECIPIENT"],
+        message:
+          "required with BACKUP_COPY_DIR: only encrypted sets are copied",
+      });
+    }
     for (const key of value.CMS_EXTENSIONS) {
       if (!(EXTENSION_KEYS as readonly string[]).includes(key)) {
         ctx.addIssue({
@@ -150,6 +200,25 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     ...data,
     instancePrefix: data.MEDIA_STORAGE_PREFIX ?? data.CMS_INSTANCE_ID,
   };
+}
+
+const SERVER_KEY = "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY";
+
+/**
+ * Why a production server may not start, or `null`. Without its own key, every
+ * installation of an image would share the one built into it. Only the running
+ * server asks: the migrate image and `next build` load this file too.
+ */
+export function serverKeyProblem(
+  source: Record<string, string | undefined> = process.env,
+): string | null {
+  if (source.NODE_ENV !== "production") return null;
+  const key = source[SERVER_KEY] ?? "";
+  const bytes = Buffer.from(key, "base64").length;
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(key) && [16, 24, 32].includes(bytes)) {
+    return null;
+  }
+  return `${SERVER_KEY} is required in production: a base64 AES key of this installation's own. Make one with \`openssl rand -base64 32\`.`;
 }
 
 /** The only place that reads process.env. */

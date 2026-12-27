@@ -1,0 +1,25 @@
+name: Release verification
+
+# Started by hand only. It builds the images, checks them and throws them away.
+# It publishes nothing: no registry login, no push, no tag, no release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build and verify, publishing nothing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The upgrade check builds an earlier release from history.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release images
+        run: bash scripts/verify-release.sh
+        env:
+          PLATFORM: linux/amd64
