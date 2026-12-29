@@ -1,6 +1,5 @@
 import { postgresAdapter } from "@payloadcms/db-postgres";
 import { multiTenantPlugin } from "@payloadcms/plugin-multi-tenant";
-import { lexicalEditor } from "@payloadcms/richtext-lexical";
 import { s3Storage } from "@payloadcms/storage-s3";
 import { en } from "@payloadcms/translations/languages/en";
 import { fa } from "@payloadcms/translations/languages/fa";
@@ -25,6 +24,7 @@ import { healthz } from "./endpoints/healthz";
 import { previewContent } from "./endpoints/previewContent";
 import { readyz } from "./endpoints/readyz";
 import { env } from "./env";
+import { applyRichTextChecks, defaultEditor } from "./fields/richText";
 import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
 import { fixedSite } from "./hooks/keepSite";
 import { refuseSingleLanguagePublish } from "./hooks/refuseSingleLanguagePublish";
@@ -70,7 +70,7 @@ const config = buildConfig({
       }),
     ),
   ),
-  editor: lexicalEditor(),
+  editor: defaultEditor,
   sharp,
   // Payload only supports upload limits globally; `media` is the sole upload
   // collection. Oversized files are rejected with HTTP 413.
@@ -199,6 +199,7 @@ export default config.then((sanitized) => {
     }
   }
   applySafeRestore(sanitized);
+  applyRichTextChecks(sanitized);
   // Last: it wraps the endpoints added above too.
   applyDefaultRequestLanguage(sanitized);
   return sanitized;

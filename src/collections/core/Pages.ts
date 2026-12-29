@@ -1,6 +1,7 @@
 import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { publishedAtField } from "@/fields/publishedAt";
+import { ARTICLE, articleEditor } from "@/fields/richText";
 import { seoField } from "@/fields/seo";
 import { slugField, slugKeyField } from "@/fields/slug";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
@@ -40,7 +41,13 @@ export const Pages: CollectionConfig = {
     { name: "title", type: "text", localized: true, required: true },
     slugField({ collection: "pages" }),
     slugKeyField,
-    { name: "content", type: "richText", localized: true },
+    {
+      name: "content",
+      type: "richText",
+      localized: true,
+      editor: articleEditor,
+      custom: ARTICLE,
+    },
     seoField,
     publishedAtField,
   ],
