@@ -1,6 +1,6 @@
 /**
- * An empty field is never filled from the other language, and a language is
- * never published on its own.
+ * An empty field is never filled from the other language, even for a caller who
+ * asks, and a language is never published on its own.
  */
 import { sql } from "@payloadcms/db-postgres";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import type { Payload } from "payload";
 import {
   VERSIONED,
   contentData,
+  createApiKey,
   createSite,
   createUser,
   liveRows,
@@ -16,7 +17,7 @@ import {
   versionsOf,
   type Versioned,
 } from "./fixtures";
-import { getTestPayload } from "./helpers";
+import { getTestPayload, rest } from "./helpers";
 
 /** One optional text field of each collection, and its column. */
 const optional = {
@@ -123,20 +124,6 @@ describe("languages", () => {
     });
   }
 
-  it("fills a field only for a caller who names a fallback", async () => {
-    const id = await published("posts", { excerpt: "only-primary" });
-    const asked = await send(
-      "GET",
-      `/api/posts/${id}?locale=${secondary}&fallback-locale=${primary}`,
-      { token },
-    );
-    expect(asked.body.excerpt).toBe("only-primary");
-    const plain = await send("GET", `/api/posts/${id}?locale=${secondary}`, {
-      token,
-    });
-    expect(plain.body.excerpt ?? null).toBeNull();
-  });
-
   describe("a REST request that names no language of the CMS", () => {
     for (const search of ["", "locale=de", "locale="]) {
       it(`is in the default language (${search || "no parameter"})`, async () => {
@@ -190,6 +177,223 @@ describe("languages", () => {
         expect(restored.body.title).toBe(`${value} again`);
       });
     }
+  });
+
+  describe("a requested fallback language", () => {
+    type Missing = "primary" | "secondary";
+    const documents = {} as Record<Missing, number>;
+    const callers: { label: string; token?: string; apiKey?: string }[] = [];
+
+    /** The language the document has no excerpt in, and the one it has. */
+    const languages = (missing: Missing) =>
+      missing === "secondary"
+        ? { empty: secondary, filled: primary }
+        : { empty: primary, filled: secondary };
+
+    /** Every way a REST caller can name a fallback. */
+    const named = (from: string) => [
+      `fallback-locale=${from}`,
+      `fallbackLocale=${from}`,
+      `fallback-locale[]=${from}`,
+      `fallbackLocale[]=${from}`,
+    ];
+
+    beforeAll(async () => {
+      for (const missing of ["primary", "secondary"] as const) {
+        const { empty, filled } = languages(missing);
+        const value = name();
+        const created = await send(
+          "POST",
+          `/api/posts?locale=${filled}`,
+          { token },
+          contentData(value, site, {
+            slug: value,
+            excerpt: "other-language-only",
+            _status: "published",
+          }),
+        );
+        expect(created.status, created.message).toBe(201);
+        documents[missing] = created.doc!.id;
+        const titled = await send(
+          "PATCH",
+          `/api/posts/${documents[missing]}?locale=${empty}`,
+          { token },
+          { title: "titled", _status: "published" },
+        );
+        expect(titled.status, titled.message).toBe(200);
+      }
+      callers.push({ label: "super-admin", token });
+      for (const role of ["site-admin", "site-editor"] as const) {
+        const user = await createUser(payload, `fallback-${role}`, role, [
+          site,
+        ]);
+        callers.push({ label: role, token: user.token });
+      }
+      callers.push({
+        label: "api-token",
+        apiKey: await createApiKey(payload, site),
+      });
+    });
+
+    for (const missing of ["primary", "secondary"] as const) {
+      it(`fills nothing when the ${missing} language has no value`, async () => {
+        const { empty, filled } = languages(missing);
+        const id = documents[missing];
+        for (const caller of callers) {
+          for (const fallback of named(filled)) {
+            const search = `locale=${empty}&${fallback}`;
+            const label = `${caller.label} ${search}`;
+            const one = await send("GET", `/api/posts/${id}?${search}`, caller);
+            expect(one.status, label).toBe(200);
+            expect(one.body.excerpt ?? null, label).toBeNull();
+            const list = await send(
+              "GET",
+              `/api/posts?where[id][equals]=${id}&${search}`,
+              caller,
+            );
+            expect(list.body.docs, label).toHaveLength(1);
+            expect(JSON.stringify(list.body), label).not.toContain(
+              "other-language-only",
+            );
+          }
+          const all = await send(
+            "GET",
+            `/api/posts/${id}?locale=all&fallback-locale=${filled}`,
+            caller,
+          );
+          expect(
+            (all.body.excerpt as Record<string, unknown>)[empty] ?? null,
+            caller.label,
+          ).toBeNull();
+        }
+      });
+
+      it(`fills nothing in versions and write answers (${missing} empty)`, async () => {
+        const { empty, filled } = languages(missing);
+        const id = documents[missing];
+        const search = `locale=${empty}&fallback-locale=${filled}`;
+        const versions = await send(
+          "GET",
+          `/api/posts/versions?where[parent][equals]=${id}&${search}`,
+          { token },
+        );
+        const [version] = versions.body.docs as {
+          id: number;
+          version: Record<string, unknown>;
+        }[];
+        expect(version!.version.excerpt ?? null).toBeNull();
+        const one = await send(
+          "GET",
+          `/api/posts/versions/${version!.id}?${search}`,
+          { token },
+        );
+        expect(
+          (one.body.version as Record<string, unknown>).excerpt ?? null,
+        ).toBeNull();
+        const restored = await send(
+          "POST",
+          `/api/posts/versions/${version!.id}?${search}`,
+          { token },
+        );
+        expect(restored.status, restored.message).toBe(200);
+        expect(restored.body.excerpt ?? null).toBeNull();
+        // Named in the address, and in the body of the write.
+        for (const [path, body] of [
+          [search, {}],
+          [`locale=${empty}`, { "fallback-locale": filled }],
+          [`locale=${empty}`, { fallbackLocale: filled }],
+        ] as const) {
+          const answer = await send(
+            "PATCH",
+            `/api/posts/${id}?${path}`,
+            { token },
+            { ...body, title: "titled", _status: "published" },
+          );
+          expect(answer.status, answer.message).toBe(200);
+          expect(answer.doc!.excerpt ?? null, JSON.stringify(body)).toBeNull();
+        }
+      });
+
+      it(`ignores it in a GET sent as a POST (${missing} empty)`, async () => {
+        const { empty, filled } = languages(missing);
+        for (const caller of callers) {
+          const response = await rest(`/api/posts/${documents[missing]}`, {
+            ...caller,
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "X-Payload-HTTP-Method-Override": "GET",
+            },
+            body: `locale=${empty}&fallback-locale=${filled}`,
+          });
+          expect(response.status, caller.label).toBe(200);
+          const doc = (await response.json()) as { excerpt?: unknown };
+          expect(doc.excerpt ?? null, caller.label).toBeNull();
+        }
+      });
+
+      it(`ignores it through the Local API (${missing} empty)`, async () => {
+        const { empty, filled } = languages(missing);
+        const options = {
+          collection: "posts",
+          locale: empty,
+          fallbackLocale: filled,
+        } as const;
+        const one = await payload.findByID({
+          ...options,
+          id: documents[missing],
+        });
+        expect(one.excerpt ?? null).toBeNull();
+        const list = await payload.find({
+          ...options,
+          where: { id: { equals: documents[missing] } },
+        });
+        expect(list.docs[0]!.excerpt ?? null).toBeNull();
+      });
+    }
+
+    it("fills nothing in a linked document", async () => {
+      const value = name();
+      const target = await published("pages");
+      const source = await send(
+        "POST",
+        `/api/pages?locale=${secondary}`,
+        { token },
+        contentData(value, site, {
+          slug: value,
+          _status: "published",
+          content: {
+            root: {
+              type: "root",
+              version: 1,
+              children: [
+                {
+                  type: "link",
+                  version: 3,
+                  fields: {
+                    linkType: "internal",
+                    doc: { relationTo: "pages", value: target },
+                  },
+                  children: [],
+                },
+              ],
+            },
+          },
+        }),
+      );
+      expect(source.status, source.message).toBe(201);
+      for (const caller of callers) {
+        const read = await send(
+          "GET",
+          `/api/pages/${source.doc!.id}?locale=${secondary}&fallback-locale=${primary}&depth=2`,
+          caller,
+        );
+        expect(read.status, read.message).toBe(200);
+        const linked = JSON.stringify(read.body.content);
+        expect(linked, caller.label).toContain('"slug"');
+        expect(linked, caller.label).not.toContain('"title":"lang-');
+      }
+    });
   });
 
   describe("single-language publishing", () => {

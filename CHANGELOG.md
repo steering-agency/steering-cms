@@ -12,7 +12,7 @@ No version has been released or published yet.
 - MinIO moved out of `docker-compose.yml` into `docker-compose.s3.yml`, for development and tests only, without default credentials.
 - Storage settings without `MEDIA_STORAGE_BUCKET` are now refused instead of ignored.
 - `WEBHOOK_TIMEOUT_MS` above 120000 is refused.
-- Empty fields are no longer filled from the other language. A frontend that relied on this must handle empty values.
+- Empty fields are no longer filled from the other language, and a `fallback-locale` parameter is ignored. A frontend that relied on this must handle empty values.
 - All languages of a page, post or project share one slug. Where they differ today, the default language's slug is taken at the next save, without a redirect from the other one.
 - A slug longer than 100 characters must be shortened before its document can be saved.
 - Restoring a version makes a draft and no longer publishes it. A Local API caller must pass `draft: true`.

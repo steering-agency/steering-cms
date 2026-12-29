@@ -314,9 +314,9 @@ Restricted site fields are `revalidateUrl`, `revalidateSecret`, `previewUrl`, an
 
 ## Localization
 
-Locales are `fa` (RTL) and `en`. `CMS_DEFAULT_LOCALE` chooses the default one. A field is never filled from the other language: an empty value is returned empty. A request without `locale`, or with one the CMS does not have, is in the default language.
+Locales are `fa` (RTL) and `en`. `CMS_DEFAULT_LOCALE` chooses the default one. A field is never filled from the other language: an empty value is returned empty, also when a request names a `fallback-locale`. A request without `locale`, or with one the CMS does not have, is in the default language.
 
-Frontends request public pages with `?locale=<l>`. A document whose `title` is empty in that locale is untranslated. The frontend returns 404 and omits that locale from hreflang and the sitemap. A `fallback-locale` parameter still fills the response it is sent with, so frontends leave it out or send `none`.
+Frontends request public pages with `?locale=<l>`. A document whose `title` is empty in that locale is untranslated. The frontend returns 404 and omits that locale from hreflang and the sitemap.
 
 Publishing with `locale=all` checks the required fields of every language.
 
@@ -333,7 +333,7 @@ Authorization: api-tokens API-Key <key>
 Example:
 
 ```
-GET /api/pages?where[slug][equals]=about&locale=fa&fallback-locale=none&depth=1
+GET /api/pages?where[slug][equals]=about&locale=fa&depth=1
 ```
 
 ### Query limits

@@ -8,6 +8,7 @@ import { draftRestoresOnly } from "@/endpoints/restoreAsDraft";
 import { checkRichTextField } from "@/fields/richText";
 import { fa } from "@payloadcms/translations/languages/fa";
 import { keepSite } from "@/hooks/keepSite";
+import { noLanguageFallback } from "@/hooks/noLanguageFallback";
 import { refuseSingleLanguagePublish } from "@/hooks/refuseSingleLanguagePublish";
 import { SITE_CONTENT, SITE_OWNED } from "@/lib/siteOwned";
 import { VERSIONS_PER_DOC } from "@/lib/versionRetention";
@@ -109,6 +110,14 @@ describe("coverage of the editorial rules", () => {
     for (const slug of SITE_CONTENT) {
       const collection = collections.find((c) => c.slug === slug)!;
       expect(collection.hooks.beforeValidate, slug).toContain(keepSite);
+    }
+  });
+
+  it("switches a requested fallback language off on every collection", () => {
+    for (const collection of collections) {
+      expect(collection.hooks.beforeOperation, collection.slug).toContain(
+        noLanguageFallback,
+      );
     }
   });
 

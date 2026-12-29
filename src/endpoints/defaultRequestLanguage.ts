@@ -1,7 +1,7 @@
 /**
- * A REST request that names no content language, or one the CMS does not have,
- * is in the default language. Payload does this itself only while field
- * fallback is on; without it such a request would carry no language at all.
+ * The language of a REST request. One that names no content language, or one
+ * the CMS does not have, is in the default language: Payload does this itself
+ * only while field fallback is on. A requested fallback language is ignored.
  */
 import type { Endpoint, PayloadRequest, SanitizedConfig } from "payload";
 import { defaultLocaleOf, isLocaleCode } from "@/lib/locales";
@@ -11,6 +11,8 @@ function setLanguage(req: PayloadRequest): void {
   if (locale !== "all" && !isLocaleCode(locale)) {
     req.locale = defaultLocaleOf(req.payload.config);
   }
+  // Some operations read this before any hook of theirs runs.
+  req.fallbackLocale = false as never;
 }
 
 const inALanguage = (endpoint: Endpoint): Endpoint => ({

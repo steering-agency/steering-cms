@@ -27,6 +27,7 @@ import { env } from "./env";
 import { applyRichTextChecks, defaultEditor } from "./fields/richText";
 import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
 import { fixedSite } from "./hooks/keepSite";
+import { noLanguageFallback } from "./hooks/noLanguageFallback";
 import { refuseSingleLanguagePublish } from "./hooks/refuseSingleLanguagePublish";
 import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
@@ -194,7 +195,10 @@ export default config.then((sanitized) => {
     if (collection.slug === LOCKS_SLUG) {
       Object.assign(collection.access, lockedDocumentsAccess);
     } else if (!collection.slug.startsWith("payload-")) {
-      collection.hooks.beforeOperation.unshift(refuseSingleLanguagePublish);
+      collection.hooks.beforeOperation.unshift(
+        refuseSingleLanguagePublish,
+        noLanguageFallback,
+      );
       collection.hooks.beforeOperation.push(ignoreForeignLocks);
     }
   }
