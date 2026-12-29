@@ -98,6 +98,7 @@ pnpm ops:admin recover admin@example.com
 | `CMS_JOBS_KEEP_SUCCEEDED_DAYS` | Days a succeeded job is kept. Default `30`, at least 1.                     |
 | `CMS_JOBS_KEEP_FAILED_DAYS`    | Days a failed or cancelled job is kept. Default `90`, at least 1.           |
 | `MEDIA_STORAGE_*`              | When `MEDIA_STORAGE_BUCKET` is set, the access key and secret are required. |
+| `CMS_DEFAULT_LOCALE`           | Default content language, `fa` or `en`. Default `fa`.                       |
 | `MEDIA_PUBLIC_BASE_URL`        | Optional public media origin, no trailing slash.                            |
 | `PREVIEW_TOKEN_TTL_SECONDS`    | Default `600`.                                                              |
 | `WEBHOOK_TIMEOUT_MS`           | Default `5000`, at most `120000`. A larger value is refused.                |
@@ -191,7 +192,9 @@ With Compose: `docker compose run --rm cms-migrate pnpm ops:jobs`.
 
 ## Unique slugs and redirects
 
-A slug is unique within one site, one collection (pages, posts or projects) and one language. It is taken while another document has it live or in its latest version, so a published page with an unpublished rename holds both slugs. The same slug is allowed on another site, in another collection or in another language.
+A page, post or project has one slug, the same in every language. It is made from the title in the default language when that title has Latin letters; otherwise it must be typed. It has at most 100 characters and is changed in the default language; it is read-only in the other one. A document first written in the other language takes its slug from that title until the default language sets one.
+
+A slug is unique within one site and one collection. It is taken while another document has it live or in its latest version, so a published page with an unpublished rename holds both slugs. The same slug is allowed on another site or in another collection.
 
 Duplicating a document gives the copy a new slug such as `about-copy-7f3a`.
 
@@ -232,7 +235,19 @@ Navigation and footer URLs also accept a `#fragment` or a `?query` on the curren
 
 Everything else is rejected, including relative paths such as `about`, `./x` and `../x`, protocol-relative `//host`, backslashes, control characters, embedded credentials and other schemes.
 
-**Before deploying over existing data**, inspect the stored redirect targets and navigation, footer and social URLs, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field.
+Links inside rich text follow the same rules as redirect targets, through every way of writing. A link to a document may point at a page, post or project.
+
+Page and post bodies offer paragraphs, headings 2 and 3, bold, italic, links, ordered and unordered lists, block quotes and line breaks. Other blocks are refused; other text formatting is removed on save. Project bodies keep the wider editor.
+
+**Before deploying over existing data**, inspect the stored redirect targets, navigation, footer and social URLs, and rich text, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field.
+
+## Editorial safety
+
+- Restoring a version always makes a draft. The live page changes only when the draft is published. A Local API caller must pass `draft: true`.
+- The published version stays in the history even after 50 later versions.
+- A whole document is published. `publishSpecificLocale` is refused.
+- A site with pages, posts, projects, media, redirects, settings, a menu, a footer or an API token cannot be deleted.
+- The site of a record cannot be changed after it is created.
 
 ### Outbound URLs
 
@@ -299,9 +314,11 @@ Restricted site fields are `revalidateUrl`, `revalidateSecret`, `previewUrl`, an
 
 ## Localization
 
-Locales are `fa` (default, RTL) and `en`. Empty English values fall back to Persian in the admin and in the default API.
+Locales are `fa` (RTL) and `en`. `CMS_DEFAULT_LOCALE` chooses the default one. A field is never filled from the other language: an empty value is returned empty. A request without `locale`, or with one the CMS does not have, is in the default language.
 
-Frontends request public pages with `?locale=<l>&fallback-locale=none`. A document whose `title` is empty in that locale is untranslated. The frontend returns 404 and omits that locale from hreflang and the sitemap.
+Frontends request public pages with `?locale=<l>`. A document whose `title` is empty in that locale is untranslated. The frontend returns 404 and omits that locale from hreflang and the sitemap. A `fallback-locale` parameter still fills the response it is sent with, so frontends leave it out or send `none`.
+
+Publishing with `locale=all` checks the required fields of every language.
 
 Publish status is per document.
 
