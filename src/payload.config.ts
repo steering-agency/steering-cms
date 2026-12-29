@@ -36,6 +36,7 @@ import { surviveDroppedConnections } from "./lib/databaseConnections";
 import { isHeld } from "./lib/outboundHold";
 import { restoreWording } from "./lib/restoreWording";
 import { strictCommits, wholeBulkEdits } from "./lib/transactionIntegrity";
+import { keepPublishedVersion } from "./lib/versionRetention";
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
@@ -56,15 +57,17 @@ const config = buildConfig({
   graphQL: { disable: true },
   // A restored copy, for example, must not report to anyone.
   telemetry: false,
-  db: strictCommits(
-    postgresAdapter({
-      pool: { connectionString: env.DATABASE_URI },
-      push: false,
-      // A mistyped database name must fail, not create an empty database.
-      disableCreateDatabase: true,
-      migrationDir: path.resolve(dirname, "migrations"),
-      localesSuffix: "_localized",
-    }),
+  db: keepPublishedVersion(
+    strictCommits(
+      postgresAdapter({
+        pool: { connectionString: env.DATABASE_URI },
+        push: false,
+        // A mistyped database name must fail, not create an empty database.
+        disableCreateDatabase: true,
+        migrationDir: path.resolve(dirname, "migrations"),
+        localesSuffix: "_localized",
+      }),
+    ),
   ),
   editor: lexicalEditor(),
   sharp,
