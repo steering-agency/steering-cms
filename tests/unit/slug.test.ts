@@ -3,6 +3,7 @@ import {
   SLUG_FORMAT,
   SLUG_NEEDED,
   SLUG_TOO_LONG,
+  planSlugs,
   sharedSlug,
   slugFromTitle,
   slugProblem,
@@ -51,5 +52,61 @@ describe("the slug all languages share", () => {
 
   it("is not restored into an emptied default field", () => {
     expect(share("", { fa: "old" }, "fa")).toBe("");
+  });
+});
+
+describe("the slugs a save stores", () => {
+  const own = { fa: "a", en: "b" };
+  const plan = (save: Partial<Parameters<typeof planSlugs>[0]>) =>
+    planSlugs({
+      incoming: undefined,
+      stated: undefined,
+      latest: own,
+      published: own,
+      locale: "fa",
+      defaultLocale: "fa",
+      update: true,
+      publishing: true,
+      restoring: false,
+      ...save,
+    });
+  const refused = { refusal: expect.stringContaining("fa: a, en: b") };
+
+  it("keeps two addresses a save does not change", () => {
+    expect(plan({})).toEqual({ slugs: own });
+    expect(plan({ incoming: "a" })).toEqual({ slugs: own });
+    expect(plan({ incoming: "b", locale: "en" })).toEqual({ slugs: own });
+    // Merged stored values are not a statement about them.
+    expect(plan({ incoming: own, locale: "all" })).toEqual({ slugs: own });
+  });
+
+  it("changes them only for one slug stated for every language", () => {
+    expect(plan({ incoming: "c" })).toEqual(refused);
+    const one = { fa: "c", en: "c" };
+    const save = { incoming: one, locale: "all" };
+    expect(plan({ ...save, stated: one })).toEqual({ slugs: one });
+    expect(plan({ ...save, stated: { fa: "c" } })).toEqual(refused);
+    expect(plan({ ...save, stated: one, publishing: false })).toEqual(refused);
+  });
+
+  it("publishes no version that would move one of them", () => {
+    const one = { fa: "c", en: "c" };
+    expect(plan({ latest: one, incoming: "c" })).toEqual(refused);
+    expect(plan({ latest: one, incoming: one, locale: "all" })).toEqual(
+      refused,
+    );
+    expect(plan({ published: { fa: "c", en: "c" } })).toEqual(refused);
+    expect(plan({ latest: one, incoming: "c", publishing: false })).toEqual({
+      slugs: one,
+    });
+  });
+
+  it("brings a restored version back as it was", () => {
+    expect(plan({ restoring: true, publishing: false })).toEqual({
+      slugs: own,
+    });
+    expect(plan({ restoring: true, latest: { fa: "a" } })).toEqual({
+      slugs: { fa: "a", en: "a" },
+    });
   });
 });

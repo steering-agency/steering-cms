@@ -29,7 +29,7 @@ export const Projects: CollectionConfig = {
   access: makeContentAccess({ drafts: true }),
   versions: { drafts: true, maxPerDoc: VERSIONS_PER_DOC },
   hooks: {
-    beforeOperation: [forcePublishedForTokens, trackBulkEdit],
+    beforeOperation: [forcePublishedForTokens, trackBulkEdit, slugs.note],
     beforeValidate: [slugs.lock],
     beforeChange: [slugs.checkBeforeWrite, revalidation.beforeChange],
     afterChange: [slugs.checkAfterWrite, revalidation.afterChange],

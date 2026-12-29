@@ -202,7 +202,7 @@ Do not add the hold by hand to a database that is already restored and in use: t
 1. Read `CHANGELOG.md`, and pull or build the new images.
 2. Stop the CMS: `docker compose stop cms`. Published websites keep serving.
 3. Back up with the **new** `cms-ops` image: `docker compose run --rm cms-ops pnpm ops:backup upgrade`. It can back up the database of an earlier version.
-4. Check: `docker compose run --rm cms-migrate pnpm ops:preflight`. It changes nothing.
+4. Check: `docker compose run --rm cms-migrate pnpm ops:preflight`. It changes nothing. Settle the slugs it lists, with their redirects, as in [Legacy slugs](../README.md#legacy-slugs). To do that in the old version's admin, start the old image again, then start over at step 2.
 5. Migrate and start: `docker compose up -d`.
 6. Check `/api/readyz`, log in, try an edit, then let editors back.
 7. `docker compose run --rm cms-ops pnpm ops:backup upgraded`.
@@ -256,7 +256,7 @@ Next.js builds keys for its own preview mode into every image. This CMS does not
 
 ## Existing data
 
-Before deploying over existing data, inspect stored redirect targets and navigation, footer and social links against the link rules in the README, and correct any that they reject. Such a value blocks the next save of its document.
+Before deploying over existing data, take the slug inventory described in [Legacy slugs](../README.md#legacy-slugs), and inspect stored redirect targets, navigation, footer and social links and page and post bodies against the rules in the README. A value they reject blocks the next save of its document.
 
 ## Before upgrading Payload
 

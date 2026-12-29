@@ -11,13 +11,14 @@ import {
   ValidationError,
   type CollectionAfterChangeHook,
   type CollectionBeforeChangeHook,
+  type CollectionBeforeOperationHook,
   type CollectionBeforeValidateHook,
   type PayloadRequest,
   type Where,
 } from "payload";
 import { sameTransaction } from "@/access/lockedDocuments";
 import { extractID } from "@/lib/extractID";
-import { everyLocale, sharedSlug } from "@/fields/slug";
+import { planSlugs } from "@/fields/slug";
 import { LOCALE_CODES, defaultLocaleOf, type LocaleCode } from "@/lib/locales";
 import { claimInBulkEdit, isBulkEdit, rejectWritten } from "./uniqueErrors";
 
@@ -112,6 +113,16 @@ async function readAllLocales(
     req: sameTransaction(req),
   });
   return found.docs[0] as unknown as AllLocales | undefined;
+}
+
+/** The slugs of the published row, or nothing while it is not published. */
+export async function publishedSlugs(
+  req: PayloadRequest,
+  collection: SlugCollection,
+  id: number | string,
+): Promise<AllLocales["slug"]> {
+  const row = await readAllLocales(req, collection, id, false);
+  return row?._status === "published" ? row.slug : undefined;
 }
 
 function claimsOf(site: number | null, slugs: AllLocales["slug"]): Claim[] {
@@ -209,7 +220,18 @@ export const siteLock =
     return data;
   };
 
+/**
+ * Keeps what the caller sent as `slug`. Payload later fills an omitted field
+ * with the stored value, which would look like a statement about it.
+ */
+const noteStatedSlug: CollectionBeforeOperationHook = ({ args, req }) => {
+  const data = (args as { data?: { slug?: unknown } } | undefined)?.data;
+  if (data) req.context.statedSlug = data.slug;
+  return args;
+};
+
 export function uniqueSlugs(collection: SlugCollection): {
+  note: CollectionBeforeOperationHook;
   lock: CollectionBeforeValidateHook;
   checkBeforeWrite: CollectionBeforeChangeHook;
   checkAfterWrite: CollectionAfterChangeHook;
@@ -229,17 +251,21 @@ export function uniqueSlugs(collection: SlugCollection): {
     if (req.context.isRestoringVersion) return data;
 
     const latest = await readAllLocales(req, collection, id, true);
-    // Every language is about to hold this one slug.
-    const slug = sharedSlug({
+    // What the slug field is about to store. A refused plan stores nothing:
+    // the field reports it.
+    const plan = planSlugs({
       incoming: data.slug,
-      existing: latest?.slug,
+      stated: req.context.statedSlug,
+      latest: latest?.slug,
+      published: await publishedSlugs(req, collection, id),
       locale: req.locale,
       defaultLocale: defaultLocaleOf(req.payload.config),
+      update: true,
+      publishing: data._status === "published",
+      restoring: false,
     });
-    const claims = claimsOf(
-      siteID(data.site ?? latest?.site),
-      slug ? everyLocale(slug) : latest?.slug,
-    );
+    if ("refusal" in plan) return data;
+    const claims = claimsOf(siteID(data.site ?? latest?.site), plan.slugs);
 
     const keys = claims.map((claim) => keyOf(collection, claim));
     if (!claimInBulkEdit(req, keys, id)) {
@@ -266,5 +292,10 @@ export function uniqueSlugs(collection: SlugCollection): {
     return doc;
   };
 
-  return { lock: siteLock(collection), checkBeforeWrite, checkAfterWrite };
+  return {
+    note: noteStatedSlug,
+    lock: siteLock(collection),
+    checkBeforeWrite,
+    checkAfterWrite,
+  };
 }

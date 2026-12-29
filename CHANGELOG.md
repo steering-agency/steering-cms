@@ -13,8 +13,8 @@ No version has been released or published yet.
 - Storage settings without `MEDIA_STORAGE_BUCKET` are now refused instead of ignored.
 - `WEBHOOK_TIMEOUT_MS` above 120000 is refused.
 - Empty fields are no longer filled from the other language, and a `fallback-locale` parameter is ignored. A frontend that relied on this must handle empty values.
-- All languages of a page, post or project share one slug. Where they differ today, the default language's slug is taken at the next save, without a redirect from the other one.
-- A slug longer than 100 characters must be shortened before its document can be saved.
+- All languages of a page, post or project share one slug. **Before upgrading, run the new version's `pnpm ops:preflight`** and settle the slugs it lists, with redirects: see "Legacy slugs" in the README. A document whose languages differ keeps both addresses until one slug is set for every language.
+- A slug is at most 100 characters. A published longer one stays until it is replaced.
 - Restoring a version makes a draft and no longer publishes it. A Local API caller must pass `draft: true`.
 - Publishing a single language is refused.
 - A site that still has content cannot be deleted, and the site of a record cannot be changed.

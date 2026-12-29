@@ -3,6 +3,7 @@
  * `problems` stop a migration. `warnings` are for the operator.
  */
 import { findDuplicates, formatDuplicate, type Query } from "./lib/duplicates";
+import { slugInventory } from "./lib/slugInventory";
 
 export type { Query };
 
@@ -100,6 +101,7 @@ export async function preflight(
     // Before uniqueness exists, a pending migration would fail on them.
     if (!schema.keyed && pending.length > 0) problems.push(...duplicates);
     else warnings.push(...duplicates);
+    warnings.push(...(await slugInventory(query, SLUG_TABLES)));
   }
   if (schema?.keyed) warnings.push(...(await checkLiveSlugKeys(query)));
 

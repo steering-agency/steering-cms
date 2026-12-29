@@ -128,7 +128,7 @@ Never enable schema `push` in production. This repo sets `push: false`.
 
 `pnpm migrate`, which the `cms-migrate` image runs, is the only supported way to migrate. It takes a lock in the database, so when several runners start together one migrates and the others wait, then find nothing to do.
 
-`pnpm ops:preflight` runs the same checks and changes nothing. With Compose: `docker compose run --rm cms-migrate pnpm ops:preflight`.
+`pnpm ops:preflight` runs the same checks and changes nothing. Both also list [stored slugs](#legacy-slugs) that need a decision. With Compose: `docker compose run --rm cms-migrate pnpm ops:preflight`.
 
 Both stop without changing anything when:
 
@@ -197,6 +197,31 @@ A page, post or project has one slug, the same in every language. It is made fro
 A slug is unique within one site and one collection. It is taken while another document has it live or in its latest version, so a published page with an unpublished rename holds both slugs. The same slug is allowed on another site or in another collection.
 
 Duplicating a document gives the copy a new slug such as `about-copy-7f3a`.
+
+### Legacy slugs
+
+Documents saved by an earlier version may hold a different slug in each language, a slug over 100 characters, or a slug that another document uses in the other language. No save changes a stored address by the way:
+
+- A document with two addresses keeps both through ordinary saves. Changing one of them alone is refused, and so is publishing a draft that would move a published one. The message names the addresses.
+- A published over-long or malformed slug stays until someone replaces it. A new one must be well formed, and so must one going live for the first time.
+- A save that would give a document a slug another one holds is refused with `Slug already used (<language>)`.
+
+**Take the inventory before upgrading over existing data.** Run the new version's `pnpm ops:preflight` against the database. It changes nothing and lists, with site and document ID, every document with more than one address, an over-long or malformed slug, or a slug that another document uses in another language.
+
+Settle each entry:
+
+1. Choose one slug. It must be free on that site and collection, in both languages.
+2. Set it for every language. In the earlier version, type it in both languages in the admin and publish. After upgrading, send it in one write, since the admin edits one language at a time:
+
+   ```
+   PATCH /api/pages/<id>?locale=all
+   {"slug": {"fa": "<slug>", "en": "<slug>"}, "_status": "published"}
+   ```
+
+   Publishing puts the latest version live, so publish or discard pending changes first. For a document that is not published, send `"_status": "draft"` and add `&draft=true`.
+
+3. Redirect every published address that changed. There are no automatic redirects: add one under Redirects from each old path, exactly as the website serves it, language prefix included, to the new path.
+4. Run the preflight again until it lists nothing you have not decided to keep.
 
 A redirect's `from` path is unique within a site, whatever its locale setting.
 

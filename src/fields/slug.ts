@@ -5,6 +5,7 @@ import {
   type TextFieldSingleValidation,
 } from "payload";
 import {
+  publishedSlugs,
   siteID,
   slugTaken,
   slugTakenMessage,
@@ -16,6 +17,7 @@ import {
   isLocaleCode,
   type LocaleCode,
 } from "@/lib/locales";
+import { SLUG_MAX_LENGTH, SLUG_PATTERN } from "@/lib/slugShape";
 
 /** One suffix per duplication, shared by every language of the copy. */
 const copySuffixes = new WeakMap<object, string>();
@@ -38,9 +40,7 @@ export const slugKeyField: Field = {
   hooks: { beforeDuplicate: [() => undefined] },
 };
 
-export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-export const SLUG_MAX_LENGTH = 100;
+export { SLUG_MAX_LENGTH, SLUG_PATTERN };
 
 export const SLUG_NEEDED =
   "Type a slug: the title has no Latin letters to make one from.";
@@ -121,29 +121,167 @@ export const everyLocale = (slug: string): Record<LocaleCode, string> =>
     string
   >;
 
+const textOf = (slugs: PerLocale): Partial<Record<LocaleCode, string>> =>
+  Object.fromEntries(
+    LOCALE_CODES.flatMap((code) => {
+      const slug = firstText(slugs[code]);
+      return slug ? [[code, slug]] : [];
+    }),
+  );
+
+/** Saved before languages shared a slug: each language has its own address. */
+export const hasOwnAddresses = (slugs: PerLocale | null | undefined): boolean =>
+  new Set(Object.values(textOf(slugs ?? {}))).size > 1;
+
+export const ownAddressesMessage = (slugs: PerLocale) =>
+  `Each language has its own address (${Object.entries(textOf(slugs))
+    .map(([code, slug]) => `${code}: ${slug}`)
+    .join(", ")}); none was changed. See "Legacy slugs" in the README.`;
+
+export type SlugPlan =
+  { slugs: Record<LocaleCode, string> } | { refusal: string };
+
+/** The slug a `locale=all` write gives every language, or "". */
+function oneSlugForAll(stated: unknown): string {
+  if (!stated || typeof stated !== "object") return "";
+  const values = LOCALE_CODES.map((code) => (stated as PerLocale)[code]);
+  const [first] = values;
+  return typeof first === "string" && values.every((v) => v === first)
+    ? first.trim()
+    : "";
+}
+
 /**
- * Gives every language the same slug. It runs for drafts too, which skip
- * validation, so that no slug is ever stored empty or malformed.
+ * The slug of every language after a save.
+ *
+ * A document saved from now on has one slug. One saved before, whose languages
+ * differ, keeps them: no save moves one of its addresses by the way. It changes
+ * only when one slug is stated for every language (`locale=all`).
  */
-const shareSlug: FieldHook = ({ req, siblingDocWithLocales, value }) => {
-  const slug = sharedSlug({
-    incoming: value,
-    existing: siblingDocWithLocales?.slug as PerLocale | undefined,
-    locale: req.locale,
-    defaultLocale: defaultLocaleOf(req.payload.config),
-  });
-  const problem = slugProblem(slug);
-  if (problem) {
-    throw new ValidationError(
-      { errors: [{ path: "slug", message: problem }] },
-      req.t,
+export function planSlugs(save: {
+  incoming: unknown;
+  /** The `slug` the caller itself sent, before stored values were merged in. */
+  stated: unknown;
+  /** What the latest version holds, or the version being restored. */
+  latest: PerLocale | null | undefined;
+  /** What the published row holds; nothing while the document is offline. */
+  published: PerLocale | null | undefined;
+  locale: unknown;
+  defaultLocale: LocaleCode;
+  update: boolean;
+  publishing: boolean;
+  restoring: boolean;
+}): SlugPlan {
+  const { incoming, locale, defaultLocale } = save;
+  const latest = textOf(save.latest ?? {});
+  const published = textOf(save.published ?? {});
+  const stored = () => {
+    const other = firstText(latest[defaultLocale], ...Object.values(latest));
+    return Object.fromEntries(
+      LOCALE_CODES.map((code) => [code, latest[code] ?? other]),
+    ) as Record<LocaleCode, string>;
+  };
+  // A version is brought back as it was.
+  if (save.restoring) return { slugs: stored() };
+
+  const sent: PerLocale =
+    locale === "all"
+      ? incoming && typeof incoming === "object"
+        ? (incoming as PerLocale)
+        : {}
+      : isLocaleCode(locale)
+        ? { [locale]: incoming }
+        : {};
+  const forAll = locale === "all" ? oneSlugForAll(save.stated) : ("" as const);
+  const split =
+    save.update && (hasOwnAddresses(latest) || hasOwnAddresses(published));
+
+  let next: Record<LocaleCode, string>;
+  if (split && forAll !== "") {
+    // Saved as a draft, the live addresses would stay and block publishing it.
+    if (hasOwnAddresses(published) && !save.publishing) {
+      return { refusal: ownAddressesMessage(published) };
+    }
+    return { slugs: everyLocale(forAll) };
+  } else if (split) {
+    const changed = LOCALE_CODES.some(
+      (code) =>
+        typeof sent[code] === "string" && sent[code] !== (latest[code] ?? ""),
+    );
+    if (changed) return { refusal: ownAddressesMessage(latest) };
+    next = stored();
+  } else {
+    next = everyLocale(
+      sharedSlug({ incoming, existing: latest, locale, defaultLocale }),
     );
   }
-  if ((req.locale as string) === "all") return everyLocale(slug);
-  // Payload builds the other languages from this object after the hooks.
-  if (siblingDocWithLocales) siblingDocWithLocales.slug = everyLocale(slug);
-  return slug;
-};
+
+  // A restored or pending draft must not move one language's address alone.
+  const moves =
+    save.publishing &&
+    LOCALE_CODES.some(
+      (code) => published[code] && next[code] !== published[code],
+    );
+  if (moves && (hasOwnAddresses(published) || hasOwnAddresses(next))) {
+    const own = hasOwnAddresses(published) ? published : next;
+    return { refusal: ownAddressesMessage(own) };
+  }
+  return { slugs: next };
+}
+
+/**
+ * Stores what `planSlugs` decides. It runs for drafts too, which skip
+ * validation, so that no new slug is ever stored empty or malformed.
+ */
+const shareSlug =
+  (collection: SlugCollection): FieldHook =>
+  async ({
+    data,
+    operation,
+    originalDoc,
+    req,
+    siblingDocWithLocales,
+    value,
+  }) => {
+    const update = operation === "update";
+    const restoring = Boolean(req.context.isRestoringVersion);
+    const latest = siblingDocWithLocales?.slug as PerLocale | undefined;
+    const refuse = (message: string) =>
+      new ValidationError({ errors: [{ path: "slug", message }] }, req.t);
+
+    const publishing = data?._status === "published";
+    const published = update
+      ? await publishedSlugs(req, collection, originalDoc!.id)
+      : undefined;
+
+    const plan = planSlugs({
+      incoming: value,
+      stated: req.context.statedSlug,
+      latest,
+      published,
+      locale: req.locale,
+      defaultLocale: defaultLocaleOf(req.payload.config),
+      update,
+      publishing,
+      restoring,
+    });
+    if ("refusal" in plan) throw refuse(plan.refusal);
+
+    // A stored slug, however old, does not stop an unrelated save. One that is
+    // being set, or going live for the first time, must be well formed.
+    for (const code of LOCALE_CODES) {
+      const slug = plan.slugs[code];
+      const stored = update && slug !== "" && slug === latest?.[code];
+      const kept = stored && (!publishing || slug === published?.[code]);
+      if (restoring || kept) continue;
+      const problem = slugProblem(slug);
+      if (problem) throw refuse(problem);
+    }
+    if ((req.locale as string) === "all") return plan.slugs;
+    // Payload builds the other languages from this object after the hooks.
+    if (siblingDocWithLocales) siblingDocWithLocales.slug = plan.slugs;
+    return plan.slugs[req.locale as LocaleCode];
+  };
 
 /**
  * Per-site unique, Latin ASCII slug, the same in every language. Filled from
@@ -185,7 +323,7 @@ export function slugField(options: { collection: SlugCollection }): Field {
           return slugFromTitle(title) || value;
         },
       ],
-      beforeChange: [shareSlug],
+      beforeChange: [shareSlug(options.collection)],
       beforeDuplicate: [
         ({ value, data }) => {
           if (typeof value !== "string" || value === "" || !data) return value;
@@ -197,8 +335,11 @@ export function slugField(options: { collection: SlugCollection }): Field {
         },
       ],
     },
-    validate: (async (value, { req, id, data }) => {
-      const problem = slugProblem(value ?? "");
+    validate: (async (value, { req, id, data, operation, previousValue }) => {
+      // An unchanged slug is not judged again: see `shareSlug`.
+      const stored =
+        operation === "update" && Boolean(value) && value === previousValue;
+      const problem = stored ? null : slugProblem(value ?? "");
       if (problem) return problem;
       const site = siteID((data as { site?: unknown } | undefined)?.site);
       if (site === null) return true;
