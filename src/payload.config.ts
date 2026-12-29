@@ -26,6 +26,7 @@ import { previewContent } from "./endpoints/previewContent";
 import { readyz } from "./endpoints/readyz";
 import { env } from "./env";
 import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
+import { fixedSite } from "./hooks/keepSite";
 import { refuseSingleLanguagePublish } from "./hooks/refuseSingleLanguagePublish";
 import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
@@ -178,6 +179,7 @@ const config = buildConfig({
         },
       },
     }),
+    fixedSite,
     wholeBulkEdits,
   ],
 });

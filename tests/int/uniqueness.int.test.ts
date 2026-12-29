@@ -473,19 +473,17 @@ describe("unique slugs and redirects", () => {
     expect(await holders(slug("bulk-both"))).toHaveLength(2);
   });
 
-  it("checks a move to another site against that site", async () => {
+  it("refuses a move to another site, with a taken slug or a free one", async () => {
     await created(slug("move"), { site: siteB, status: "published" });
     const id = await created(slug("move"), { status: "published" });
 
-    expectTaken(await publish(id, { site: siteB }));
+    for (const extra of [{}, { slug: slug("move-2") }]) {
+      const result = await publish(id, { site: siteB, ...extra });
+      expect(result.status, result.message).toBe(400);
+      expect(result.errors.map((error) => error.path)).toContain("site");
+    }
     expect((await slugKeys(id)).fa).toBe(`${siteA}:${slug("move")}`);
-
-    const moved = await publish(id, { site: siteB, slug: slug("move-2") });
-    expect(moved.status, moved.message).toBe(200);
-    expect((await slugKeys(id)).fa).toBe(`${siteB}:${slug("move-2")}`);
-    expect((await create(slug("move"), { status: "published" })).status).toBe(
-      201,
-    );
+    expect(await holders(slug("move-2"))).toEqual([]);
   });
 
   // ---- the database on its own ----
@@ -623,24 +621,17 @@ describe("unique slugs and redirects", () => {
     expect((await waiting).status).toBe(201);
   });
 
-  it("locks the destination site of a move", async () => {
+  it("refuses a draft move without waiting for the other site's lock", async () => {
     const id = await created(slug("lock-move"), { site: siteB });
     const lock = await holdLock("pages", siteA);
-    let done = false;
-    const moving = update(id, { site: siteA }, "locale=fa&draft=true").then(
-      (result) => {
-        done = true;
-        return result;
-      },
-    );
     try {
-      await pause(1500);
-      expect(done).toBe(false);
-      expect(await lock.waiting()).toBe(1);
+      const moved = await update(id, { site: siteA }, "locale=fa&draft=true");
+      expect(moved.status, moved.message).toBe(400);
+      expect(await lock.waiting()).toBe(0);
     } finally {
       await lock.release();
     }
-    expect((await moving).status).toBe(200);
+    expect((await latest(id)).site).toBe(siteB);
   });
 
   it("gives up on a held lock without changing anything", async () => {
