@@ -313,7 +313,7 @@ export interface Page {
   site?: (number | null) | Site;
   title: string;
   /**
-   * Lowercase Latin letters, digits and hyphens. Generated from the title when empty.
+   * Lowercase Latin letters, digits and hyphens. Made from the title when empty. All languages share it; change it in the default language.
    */
   slug: string;
   slugKey?: string | null;
@@ -356,7 +356,7 @@ export interface Post {
   site?: (number | null) | Site;
   title: string;
   /**
-   * Lowercase Latin letters, digits and hyphens. Generated from the title when empty.
+   * Lowercase Latin letters, digits and hyphens. Made from the title when empty. All languages share it; change it in the default language.
    */
   slug: string;
   slugKey?: string | null;
@@ -491,7 +491,7 @@ export interface Project {
   site?: (number | null) | Site;
   title: string;
   /**
-   * Lowercase Latin letters, digits and hyphens. Generated from the title when empty.
+   * Lowercase Latin letters, digits and hyphens. Made from the title when empty. All languages share it; change it in the default language.
    */
   slug: string;
   slugKey?: string | null;

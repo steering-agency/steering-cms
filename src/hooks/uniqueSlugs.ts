@@ -17,7 +17,8 @@ import {
 } from "payload";
 import { sameTransaction } from "@/access/lockedDocuments";
 import { extractID } from "@/lib/extractID";
-import { LOCALE_CODES, isLocaleCode, type LocaleCode } from "@/lib/locales";
+import { everyLocale, sharedSlug } from "@/fields/slug";
+import { LOCALE_CODES, defaultLocaleOf, type LocaleCode } from "@/lib/locales";
 import { claimInBulkEdit, isBulkEdit, rejectWritten } from "./uniqueErrors";
 
 export type SlugCollection = "pages" | "posts" | "projects";
@@ -228,14 +229,17 @@ export function uniqueSlugs(collection: SlugCollection): {
     if (req.context.isRestoringVersion) return data;
 
     const latest = await readAllLocales(req, collection, id, true);
-    const incoming: unknown = data.slug;
-    const slugs: AllLocales["slug"] = { ...latest?.slug };
-    if (typeof incoming === "string" && isLocaleCode(req.locale)) {
-      slugs[req.locale] = incoming;
-    } else if (incoming && typeof incoming === "object") {
-      Object.assign(slugs, incoming);
-    }
-    const claims = claimsOf(siteID(data.site ?? latest?.site), slugs);
+    // Every language is about to hold this one slug.
+    const slug = sharedSlug({
+      incoming: data.slug,
+      existing: latest?.slug,
+      locale: req.locale,
+      defaultLocale: defaultLocaleOf(req.payload.config),
+    });
+    const claims = claimsOf(
+      siteID(data.site ?? latest?.site),
+      slug ? everyLocale(slug) : latest?.slug,
+    );
 
     const keys = claims.map((claim) => keyOf(collection, claim));
     if (!claimInBulkEdit(req, keys, id)) {

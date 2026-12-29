@@ -165,6 +165,7 @@ describe("languages", () => {
           token,
         });
         expect(english.body.title ?? null).toBeNull();
+        expect(english.body.slug).toBe(value);
 
         // Version reads and restores take the language early.
         const versions = await send(
