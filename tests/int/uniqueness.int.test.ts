@@ -381,7 +381,8 @@ describe("unique slugs and redirects", () => {
     expect((await draftRename(other, slug("r-free"))).status).toBe(200);
     const restored = await restore(false);
     expect(restored.status, restored.message).toBe(200);
-    expect((await slugKeys(id)).fa).toBe(`${siteA}:${slug("r-old")}`);
+    expect((await slugKeys(id)).fa).toBe(`${siteA}:${slug("r-new")}`);
+    expect((await latest(id)).slug).toMatchObject({ fa: slug("r-old") });
   });
 
   it("keeps the slug reserved while unpublished and keys it on republishing", async () => {

@@ -20,6 +20,7 @@ import { Sites } from "./collections/core/Sites";
 import { Users } from "./collections/core/Users";
 import { buildExtensionCollections } from "./collections/extensions";
 import { applyDefaultRequestLanguage } from "./endpoints/defaultRequestLanguage";
+import { applySafeRestore } from "./endpoints/restoreAsDraft";
 import { healthz } from "./endpoints/healthz";
 import { previewContent } from "./endpoints/previewContent";
 import { readyz } from "./endpoints/readyz";
@@ -33,6 +34,7 @@ import { setUpJobMaintenance } from "./jobs/maintenance";
 import { revalidateSiteTask } from "./jobs/revalidateSite.task";
 import { surviveDroppedConnections } from "./lib/databaseConnections";
 import { isHeld } from "./lib/outboundHold";
+import { restoreWording } from "./lib/restoreWording";
 import { strictCommits, wholeBulkEdits } from "./lib/transactionIntegrity";
 
 const filename = fileURLToPath(import.meta.url);
@@ -84,6 +86,7 @@ const config = buildConfig({
   i18n: {
     supportedLanguages: { fa, en },
     fallbackLanguage: "en",
+    translations: restoreWording,
   },
   collections: [
     Sites,
@@ -190,6 +193,8 @@ export default config.then((sanitized) => {
       collection.hooks.beforeOperation.push(ignoreForeignLocks);
     }
   }
+  applySafeRestore(sanitized);
+  // Last: it wraps the endpoints added above too.
   applyDefaultRequestLanguage(sanitized);
   return sanitized;
 });
