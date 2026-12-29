@@ -25,6 +25,7 @@ import { previewContent } from "./endpoints/previewContent";
 import { readyz } from "./endpoints/readyz";
 import { env } from "./env";
 import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
+import { refuseSingleLanguagePublish } from "./hooks/refuseSingleLanguagePublish";
 import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
 import { SiteSettings } from "./globals/SiteSettings";
@@ -185,6 +186,7 @@ export default config.then((sanitized) => {
     if (collection.slug === LOCKS_SLUG) {
       Object.assign(collection.access, lockedDocumentsAccess);
     } else if (!collection.slug.startsWith("payload-")) {
+      collection.hooks.beforeOperation.unshift(refuseSingleLanguagePublish);
       collection.hooks.beforeOperation.push(ignoreForeignLocks);
     }
   }

@@ -1,5 +1,6 @@
 /**
- * An empty field is never filled from the other language.
+ * An empty field is never filled from the other language, and a language is
+ * never published on its own.
  */
 import { sql } from "@payloadcms/db-postgres";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -9,8 +10,10 @@ import {
   contentData,
   createSite,
   createUser,
+  liveRows,
   query,
   send,
+  versionsOf,
   type Versioned,
 } from "./fixtures";
 import { getTestPayload } from "./helpers";
@@ -186,5 +189,70 @@ describe("languages", () => {
         expect(restored.body.title).toBe(`${value} again`);
       });
     }
+  });
+
+  describe("single-language publishing", () => {
+    const REFUSED = /Publishing a single language is not supported/;
+    const query_ = () => `publishSpecificLocale=${secondary}`;
+
+    it("is refused through REST: create, update and bulk update", async () => {
+      const id = await published("pages");
+      const before = await liveRows(payload, "pages", id);
+      const versions = (await versionsOf(payload, "pages", id)).length;
+      const value = name();
+
+      const created = await send(
+        "POST",
+        `/api/pages?locale=${secondary}&${query_()}`,
+        { token },
+        contentData(value, site, { slug: value, _status: "published" }),
+      );
+      const updated = await send(
+        "PATCH",
+        `/api/pages/${id}?${query_()}`,
+        { token },
+        { title: "changed", _status: "published" },
+      );
+      const bulk = await send(
+        "PATCH",
+        `/api/pages?${query_()}&where[id][equals]=${id}`,
+        { token },
+        { title: "changed", _status: "published" },
+      );
+      for (const answer of [created, updated, bulk]) {
+        expect(answer.status, answer.message).toBe(400);
+        expect(answer.message).toMatch(REFUSED);
+      }
+      expect(await liveRows(payload, "pages", id)).toBe(before);
+      expect(await versionsOf(payload, "pages", id)).toHaveLength(versions);
+      const made = await payload.count({
+        collection: "pages",
+        where: { slug: { equals: value } },
+      });
+      expect(made.totalDocs).toBe(0);
+    });
+
+    it("is refused through the Local API", async () => {
+      const id = await published("pages");
+      const before = await liveRows(payload, "pages", id);
+      // `payload.create` does not pass the option on, so only updates matter.
+      await expect(
+        payload.update({
+          collection: "pages",
+          id,
+          data: { title: "changed", _status: "published" },
+          publishSpecificLocale: secondary,
+        }),
+      ).rejects.toThrow(REFUSED);
+      await expect(
+        payload.update({
+          collection: "pages",
+          where: { id: { equals: id } },
+          data: { title: "changed", _status: "published" },
+          publishSpecificLocale: secondary,
+        }),
+      ).rejects.toThrow(REFUSED);
+      expect(await liveRows(payload, "pages", id)).toBe(before);
+    });
   });
 });
