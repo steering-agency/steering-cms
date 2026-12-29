@@ -19,6 +19,7 @@ import { Redirects } from "./collections/core/Redirects";
 import { Sites } from "./collections/core/Sites";
 import { Users } from "./collections/core/Users";
 import { buildExtensionCollections } from "./collections/extensions";
+import { applyDefaultRequestLanguage } from "./endpoints/defaultRequestLanguage";
 import { healthz } from "./endpoints/healthz";
 import { previewContent } from "./endpoints/previewContent";
 import { readyz } from "./endpoints/readyz";
@@ -76,7 +77,8 @@ const config = buildConfig({
       { code: "en", label: "English" },
     ],
     defaultLocale: "fa",
-    fallback: true,
+    // An empty field stays empty; it is never filled from the other language.
+    fallback: false,
   },
   i18n: {
     supportedLanguages: { fa, en },
@@ -175,7 +177,8 @@ const config = buildConfig({
 
 /**
  * Payload adds its lock collection after plugins have run, so edit locks can
- * only be scoped on the finished config.
+ * only be scoped on the finished config. The other rules are applied here so
+ * that they cover whatever the finished config holds.
  */
 export default config.then((sanitized) => {
   for (const collection of sanitized.collections) {
@@ -185,5 +188,6 @@ export default config.then((sanitized) => {
       collection.hooks.beforeOperation.push(ignoreForeignLocks);
     }
   }
+  applyDefaultRequestLanguage(sanitized);
   return sanitized;
 });
