@@ -76,7 +76,7 @@ const config = buildConfig({
       { code: "fa", label: "فارسی", rtl: true },
       { code: "en", label: "English" },
     ],
-    defaultLocale: "fa",
+    defaultLocale: env.CMS_DEFAULT_LOCALE,
     // An empty field stays empty; it is never filled from the other language.
     fallback: false,
   },

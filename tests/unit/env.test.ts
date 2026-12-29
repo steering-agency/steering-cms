@@ -56,6 +56,24 @@ describe("production environment guards", () => {
   });
 });
 
+describe("default content language", () => {
+  const locale = (value?: string) => () =>
+    parseEnv({ ...base, CMS_DEFAULT_LOCALE: value }).CMS_DEFAULT_LOCALE;
+
+  it("is Persian unless set", () => {
+    expect(locale()()).toBe("fa");
+    expect(locale("")()).toBe("fa");
+    expect(locale("en")()).toBe("en");
+    expect(locale("fa")()).toBe("fa");
+  });
+
+  it("is one of the two content languages", () => {
+    for (const value of ["de", "EN", "all"]) {
+      expect(locale(value), value).toThrow(/CMS_DEFAULT_LOCALE/);
+    }
+  });
+});
+
 describe("webhook timeout", () => {
   const timeout = (value: string) => () =>
     parseEnv({ ...base, WEBHOOK_TIMEOUT_MS: value });

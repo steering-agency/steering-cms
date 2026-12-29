@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { z } from "zod";
 import { EXTENSION_KEYS } from "@/collections/extensions/keys";
+import { LOCALE_CODES } from "@/lib/locales";
 
 const csv = z
   .string()
@@ -61,6 +62,12 @@ const schema = z
       .string()
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "must be a lowercase slug"),
     CMS_EXTENSIONS: csv,
+    // The language a request without one reads and writes, and the one slugs
+    // are made from.
+    CMS_DEFAULT_LOCALE: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.enum(LOCALE_CODES).default("fa"),
+    ),
     CMS_CORS_ORIGINS: csv,
     CMS_JOBS_AUTORUN: bool(true),
     MEDIA_STORAGE_ENDPOINT: optionalString.refine(
