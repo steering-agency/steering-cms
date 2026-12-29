@@ -19,6 +19,7 @@ No version has been released or published yet.
 - Publishing a single language is refused.
 - A site that still has content cannot be deleted, and the site of a record cannot be changed.
 - Rich text is held to the editorial link rules, and page and post bodies to a smaller set of blocks. Stored content that breaks them blocks the next save of its document.
+- The page and post editor no longer offers underline, alignment and other formatting beyond bold and italic, and a save does not add them. Formatting already stored is kept.
 
 ### Added
 

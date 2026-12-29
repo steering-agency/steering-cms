@@ -20,6 +20,7 @@ import {
   type FieldHook,
   type SanitizedConfig,
 } from "payload";
+import { KeepStoredFormatsFeature } from "@/fields/keepStoredFormats";
 import { trimSpaces, validateLink } from "@/lib/linkPolicy";
 import {
   LINKABLE_COLLECTIONS,
@@ -76,6 +77,7 @@ export const articleEditor = lexicalEditor({
     OrderedListFeature(),
     BlockquoteFeature(),
     InlineToolbarFeature(),
+    KeepStoredFormatsFeature(),
   ],
 });
 
@@ -83,7 +85,8 @@ type ByLocale = Record<string, unknown>;
 
 /**
  * Checks the value being saved and the other languages kept beside it: a
- * restore or a duplicate brings those from somewhere else.
+ * restore or a duplicate brings those from somewhere else. Formatting already
+ * held in a language is compared with that language only.
  */
 export const checkRichTextField: FieldHook = ({
   field,
@@ -95,9 +98,9 @@ export const checkRichTextField: FieldHook = ({
   const article = Boolean(
     (field as { custom?: { article?: boolean } }).custom?.article,
   );
-  const check = (content: unknown, locale?: string) => {
+  const check = (content: unknown, stored: unknown, locale?: string) => {
     try {
-      return checkRichText(content, { article });
+      return checkRichText(content, { article, stored });
     } catch (error) {
       if (!(error instanceof RichTextRefusal)) throw error;
       throw new ValidationError(
@@ -113,27 +116,29 @@ export const checkRichTextField: FieldHook = ({
       );
     }
   };
-  const byLocale = (content: ByLocale) =>
+  const byLocale = (content: ByLocale, stored: ByLocale) =>
     Object.fromEntries(
       Object.entries(content).map(([locale, one]) => [
         locale,
-        check(one, locale),
+        check(one, stored[locale], locale),
       ]),
     );
 
-  if (!(field as { localized?: boolean }).localized) return check(value);
+  const held = siblingDocWithLocales?.[name];
+  if (!(field as { localized?: boolean }).localized) return check(value, held);
+  const kept = (held && typeof held === "object" ? held : {}) as ByLocale;
   if ((req.locale as string) === "all") {
     return value && typeof value === "object"
-      ? byLocale(value as ByLocale)
+      ? byLocale(value as ByLocale, kept)
       : value;
   }
-  const kept = siblingDocWithLocales?.[name] as ByLocale | undefined;
-  if (kept && typeof kept === "object") {
+  const own = kept[req.locale as string];
+  if (held && typeof held === "object") {
     const others = { ...kept };
     delete others[req.locale as string];
-    siblingDocWithLocales![name] = { ...kept, ...byLocale(others) };
+    siblingDocWithLocales![name] = { ...kept, ...byLocale(others, others) };
   }
-  return check(value);
+  return check(value, own);
 };
 
 function guard(fields: Field[]): void {

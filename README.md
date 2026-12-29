@@ -262,9 +262,9 @@ Everything else is rejected, including relative paths such as `about`, `./x` and
 
 Links inside rich text follow the same rules as redirect targets, through every way of writing. A link to a document may point at a page, post or project.
 
-Page and post bodies offer paragraphs, headings 2 and 3, bold, italic, links, ordered and unordered lists, block quotes and line breaks. Other blocks are refused; other text formatting is removed on save. Project bodies keep the wider editor.
+Page and post bodies offer paragraphs, headings 2 and 3, bold, italic, links, ordered and unordered lists, block quotes and line breaks. Other blocks are refused. Other formatting, such as underline or alignment, is removed from what a save adds, but never from what is stored: a body that already holds a kind of formatting keeps it, in that language. Project bodies keep the wider editor.
 
-**Before deploying over existing data**, inspect the stored redirect targets, navigation, footer and social URLs, and rich text, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field.
+**Before deploying over existing data**, inspect the stored redirect targets, navigation, footer and social URLs, and rich text, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field. In page and post bodies this means unsafe links and other blocks, such as images, tables, rules, check lists or other heading levels; formatting blocks nothing. Correct them in the earlier version's admin, before upgrading: the new admin cannot open a body that holds an image, table, rule or embedded record (correct those through the API), and it turns a heading of level 1, 4, 5 or 6 into level 3 when that body is edited.
 
 ## Editorial safety
 

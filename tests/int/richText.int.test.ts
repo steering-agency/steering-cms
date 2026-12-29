@@ -403,3 +403,199 @@ describe("rich text", () => {
     expect(JSON.stringify(row!.content)).toContain('"tag":"h1"');
   });
 });
+
+/**
+ * Content saved before the restricted editor may hold formatting it does not
+ * offer. No save alters it. Made here by writing past the application.
+ */
+describe("rich text saved with more formatting than the editor offers", () => {
+  let payload: Payload;
+  let site: number;
+  let token: string;
+  let counter = 0;
+  const name = () => `rt-old-${(counter += 1)}-${Date.now()}`;
+
+  beforeAll(async () => {
+    payload = await getTestPayload();
+    site = await createSite(payload, "richtext-old");
+    token = (await createUser(payload, "richtext-old", "super-admin")).token;
+  });
+
+  const BOLD = 1;
+  const UNDERLINE = 8;
+  const STRIKE = 4;
+
+  const old = state(
+    element(
+      "paragraph",
+      [text("a", { format: BOLD + UNDERLINE, style: "color: red" })],
+      { format: "center", indent: 2, textFormat: UNDERLINE },
+    ),
+  );
+
+  const patch = (
+    collection: "pages" | "posts",
+    id: number,
+    data: object,
+    search = "locale=fa",
+  ) => send("PATCH", `/api/${collection}/${id}?${search}`, { token }, data);
+
+  const made = async (collection: "pages" | "posts") => {
+    const value = name();
+    const answer = await send(
+      "POST",
+      `/api/${collection}?locale=fa`,
+      { token },
+      contentData(value, site, {
+        content: state(paragraph(text())),
+        _status: "published",
+      }),
+    );
+    expect(answer.status, answer.message).toBe(201);
+    return answer.doc!.id;
+  };
+
+  /** Stores a value in one language: the live row and the latest version. */
+  const plant = async (
+    collection: "pages" | "posts",
+    id: number,
+    content: object,
+  ) => {
+    const json = JSON.stringify(content);
+    await query(
+      payload,
+      sql`UPDATE ${sql.identifier(`${collection}_localized`)}
+             SET content = ${json}::jsonb
+           WHERE _parent_id = ${id} AND _locale = 'fa'`,
+    );
+    await query(
+      payload,
+      sql`UPDATE ${sql.identifier(`_${collection}_v_localized`)}
+             SET version_content = ${json}::jsonb
+           WHERE _locale = 'fa' AND _parent_id IN (
+             SELECT id FROM ${sql.identifier(`_${collection}_v`)}
+              WHERE parent_id = ${id} AND latest)`,
+    );
+  };
+
+  const held = async (
+    collection: "pages" | "posts",
+    id: number,
+    draft = false,
+  ) =>
+    (
+      (await payload.findByID({
+        collection,
+        id,
+        draft,
+        locale: "fa",
+        depth: 0,
+      })) as unknown as { content: unknown }
+    ).content;
+
+  for (const collection of ["pages", "posts"] as const) {
+    it(`keeps it in ${collection} through saves of other fields`, async () => {
+      const id = await made(collection);
+      await plant(collection, id, old);
+      for (const [search, data] of [
+        ["locale=fa", { title: "t1", _status: "published" }],
+        ["locale=fa&draft=true", { title: "t2" }],
+        ["locale=en", { title: "t3", _status: "published" }],
+        ["locale=all", { _status: "published" }],
+        // The admin form sends the stored body back.
+        ["locale=fa", { content: old, _status: "published" }],
+      ] as const) {
+        const answer = await patch(collection, id, data, search);
+        expect(answer.status, `${search} ${answer.message}`).toBe(200);
+        expect(await held(collection, id, true), search).toEqual(old);
+      }
+      await payload.update({
+        collection,
+        id,
+        data: { title: "local" } as never,
+      });
+      expect(await held(collection, id)).toEqual(old);
+
+      const [version] = (await versionsOf(payload, collection, id)).slice(-1);
+      const restored = await send(
+        "POST",
+        `/api/${collection}/versions/${version!.id}`,
+        { token },
+      );
+      expect(restored.status, restored.message).toBe(200);
+      expect(await held(collection, id, true)).toEqual(old);
+      const copy = await send(
+        "POST",
+        `/api/${collection}/${id}/duplicate?locale=fa&draft=true`,
+        { token },
+        { _status: "draft" },
+      );
+      expect(copy.status, copy.message).toBe(200);
+      expect(await held(collection, copy.doc!.id, true)).toEqual(old);
+    });
+  }
+
+  it("keeps it through an edit of the text, and adds no other kind", async () => {
+    const id = await made("pages");
+    await plant(
+      "pages",
+      id,
+      state(paragraph(text("a", { format: UNDERLINE }))),
+    );
+    const answer = await patch("pages", id, {
+      content: state(
+        element("paragraph", [text("edited", { format: UNDERLINE })], {
+          format: "right",
+        }),
+        paragraph(text("new", { format: STRIKE, style: "color: blue" })),
+      ),
+      _status: "published",
+    });
+    expect(answer.status, answer.message).toBe(200);
+    const [first, second] = (
+      (await held("pages", id)) as { root: { children: Node[] } }
+    ).root.children;
+    expect(first!.format).toBe("");
+    expect((first!.children as Node[])[0]!.format).toBe(UNDERLINE);
+    expect((second!.children as Node[])[0]).toMatchObject({
+      format: 0,
+      style: "",
+    });
+    // Another language holds none of it.
+    const english = await patch(
+      "pages",
+      id,
+      { title: "t", content: old, _status: "published" },
+      "locale=en",
+    );
+    expect(english.status, english.message).toBe(200);
+    expect(JSON.stringify(english.doc!.content)).not.toContain("center");
+  });
+
+  it("asks for a blocked element to be removed, changing nothing", async () => {
+    const id = await made("pages");
+    await plant(
+      "pages",
+      id,
+      state(paragraph(text()), { type: "horizontalrule", version: 1 }),
+    );
+    const before = await liveRows(payload, "pages", id);
+    const answer = await patch("pages", id, {
+      title: "t",
+      _status: "published",
+    });
+    expect(answer.status, answer.message).toBe(400);
+    expect(answer.errors).toContainEqual(
+      expect.objectContaining({
+        path: "content",
+        message: "Not allowed here: horizontalrule.",
+      }),
+    );
+    expect(await liveRows(payload, "pages", id)).toBe(before);
+    const fixed = await patch("pages", id, {
+      content: state(paragraph(text())),
+      _status: "published",
+    });
+    expect(fixed.status, fixed.message).toBe(200);
+  });
+});

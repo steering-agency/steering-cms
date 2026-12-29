@@ -186,6 +186,8 @@ describe("coverage of the editorial rules", () => {
           "bold",
           "heading",
           "italic",
+          // No button: only keeps formatting a document already holds.
+          "keepStoredFormats",
           "link",
           "orderedList",
           "paragraph",

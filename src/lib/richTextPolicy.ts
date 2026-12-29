@@ -66,28 +66,69 @@ function checkLink(node: Node): Node {
   return { ...node, fields };
 }
 
-/** Removes formatting the restricted editor does not offer. */
-function plain(node: Node): Node {
+/** The formatting, beyond the restricted editor's, that a value holds. */
+type Formatting = {
+  bits: number;
+  aligned: boolean;
+  indented: boolean;
+  styles: Set<string>;
+};
+
+const mayBeIndented = (node: Node) =>
+  // A nested list item is indented by its depth.
+  node.type === "listitem" || node.type === "list";
+
+function formattingOf(value: unknown): Formatting {
+  const found: Formatting = {
+    bits: 0,
+    aligned: false,
+    indented: false,
+    styles: new Set(),
+  };
+  const visit = (node: unknown): void => {
+    if (!isObject(node)) return;
+    for (const bits of [node.format, node.textFormat]) {
+      if (typeof bits === "number") found.bits |= bits;
+    }
+    for (const style of [node.style, node.textStyle]) {
+      if (typeof style === "string" && style !== "") found.styles.add(style);
+    }
+    if (typeof node.format === "string" && node.format !== "") {
+      found.aligned = true;
+    }
+    if (node.indent && !mayBeIndented(node)) found.indented = true;
+    if (Array.isArray(node.children)) node.children.forEach(visit);
+  };
+  visit(isObject(value) ? value.root : undefined);
+  return found;
+}
+
+/**
+ * Removes formatting the restricted editor does not offer, unless the document
+ * already holds that kind of formatting: stored content is never altered by a
+ * save.
+ */
+function plain(node: Node, stored: Formatting): Node {
   const next = { ...node };
-  if (typeof next.format === "number") next.format &= TEXT_FORMATS;
-  if (typeof next.textFormat === "number") next.textFormat &= TEXT_FORMATS;
+  const bits = TEXT_FORMATS | stored.bits;
+  if (typeof next.format === "number") next.format &= bits;
+  if (typeof next.textFormat === "number") next.textFormat &= bits;
   // Alignment. Text nodes use a number here, elements a word.
-  if (typeof next.format === "string") next.format = "";
-  if (typeof next.style === "string") next.style = "";
-  if (typeof next.textStyle === "string") next.textStyle = "";
-  // A nested list item is indented by its depth; nothing else may be.
-  if (next.type !== "listitem" && next.type !== "list" && next.indent) {
-    next.indent = 0;
+  if (typeof next.format === "string" && !stored.aligned) next.format = "";
+  for (const key of ["style", "textStyle"]) {
+    const style = next[key];
+    if (typeof style === "string" && !stored.styles.has(style)) next[key] = "";
   }
+  if (next.indent && !mayBeIndented(next) && !stored.indented) next.indent = 0;
   return next;
 }
 
-function checkNode(value: unknown, article: boolean): Node {
+function checkNode(value: unknown, kept: Formatting | null): Node {
   if (!isObject(value) || typeof value.type !== "string") {
     throw notAllowed("content that is not rich text");
   }
   let node: Node = value;
-  if (article) {
+  if (kept) {
     const type = value.type;
     if (!ARTICLE_TYPES.has(type)) throw notAllowed(type);
     if (type === "heading" && node.tag !== "h2" && node.tag !== "h3") {
@@ -96,7 +137,7 @@ function checkNode(value: unknown, article: boolean): Node {
     if (type === "list" && node.listType === "check") {
       throw notAllowed("check lists");
     }
-    node = plain(node);
+    node = plain(node, kept);
   }
   if (LINK_TYPES.has(node.type as string)) node = checkLink(node);
   if (node.children === undefined) return node;
@@ -105,22 +146,24 @@ function checkNode(value: unknown, article: boolean): Node {
   }
   return {
     ...node,
-    children: node.children.map((child) => checkNode(child, article)),
+    children: node.children.map((child) => checkNode(child, kept)),
   };
 }
 
 /**
  * The value to store, or a `RichTextRefusal`. Links are checked everywhere.
  * With `article`, only the restricted editor's content is accepted: other
- * blocks are refused, and formatting it does not offer is removed.
+ * blocks are refused, and formatting it does not offer is removed, except the
+ * kinds that `stored`, the value this one replaces, already holds.
  */
 export function checkRichText(
   value: unknown,
-  { article }: { article: boolean },
+  { article, stored }: { article: boolean; stored?: unknown },
 ): unknown {
   if (value === null || value === undefined) return value;
   if (!isObject(value) || !isObject(value.root)) {
     throw notAllowed("content that is not rich text");
   }
-  return { ...value, root: checkNode(value.root, article) };
+  const kept = article ? formattingOf(stored) : null;
+  return { ...value, root: checkNode(value.root, kept) };
 }

@@ -55,3 +55,32 @@ describe("rich-text policy", () => {
     }
   });
 });
+
+describe("formatting the restricted editor does not offer", () => {
+  const value = root({
+    type: "paragraph",
+    format: "center",
+    indent: 1,
+    textFormat: 8,
+    children: [{ type: "text", format: 9, style: "color: red" }],
+  });
+  const clean = root({
+    type: "paragraph",
+    format: "",
+    indent: 0,
+    textFormat: 0,
+    children: [{ type: "text", format: 1, style: "" }],
+  });
+
+  it("is removed where nothing is stored", () => {
+    for (const stored of [undefined, null, clean]) {
+      expect(checkRichText(value, { article: true, stored })).toEqual(clean);
+    }
+  });
+
+  it("is kept where the stored value holds it", () => {
+    expect(checkRichText(value, { article: true, stored: value })).toEqual(
+      value,
+    );
+  });
+});
