@@ -1,9 +1,12 @@
-/** A content record stays on its site, whoever asks and however they ask. */
+/**
+ * A content record and an API token stay on their site, whoever asks and
+ * however they ask.
+ */
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Payload } from "payload";
 import { SITE_CONTENT } from "@/lib/siteOwned";
 import { createSite, createUser, png, send } from "./fixtures";
-import { getTestPayload } from "./helpers";
+import { getTestPayload, rest } from "./helpers";
 
 type Content = (typeof SITE_CONTENT)[number];
 
@@ -124,4 +127,94 @@ describe("the site of a record", () => {
       expect(same.status, same.message).toBe(200);
     });
   }
+
+  describe("an API token", () => {
+    const issue = async () => {
+      counter += 1;
+      const value = `fixed-token-${counter}-${Date.now()}`;
+      const token = await payload.create({
+        collection: "api-tokens",
+        data: { name: value, site: from, enableAPIKey: true },
+      });
+      return { id: token.id, apiKey: String(token.apiKey) };
+    };
+
+    const published = async (site: number) => {
+      counter += 1;
+      const value = `fixed-read-${counter}-${Date.now()}`;
+      const page = await payload.create({
+        collection: "pages",
+        data: { title: value, slug: value, site, _status: "published" },
+      });
+      return page.id;
+    };
+
+    const reads = async (apiKey: string, page: number) =>
+      (await rest(`/api/pages/${page}`, { apiKey })).status;
+
+    it("cannot be moved to another site, and keeps reading its own", async () => {
+      const { id, apiKey } = await issue();
+      const own = await published(from);
+      const other = await published(to);
+      const superAdmin = { token: tokens["super-admin"] };
+
+      for (const site of [to, null]) {
+        const answer = await send(
+          "PATCH",
+          `/api/api-tokens/${id}`,
+          superAdmin,
+          { site },
+        );
+        expect(answer.status, answer.message).toBe(400);
+        expect(answer.errors.map((e) => e.path)).toContain("site");
+      }
+      const bulk = await send(
+        "PATCH",
+        `/api/api-tokens?where[id][equals]=${id}`,
+        superAdmin,
+        { site: to },
+      );
+      expect(bulk.errors.map((e) => e.message).join()).toMatch(/site/i);
+      await expect(
+        payload.update({ collection: "api-tokens", id, data: { site: to } }),
+      ).rejects.toThrow(/site/i);
+      for (const role of ["site-admin", "site-editor"] as const) {
+        const answer = await send(
+          "PATCH",
+          `/api/api-tokens/${id}`,
+          { token: tokens[role] },
+          { site: to },
+        );
+        expect(answer.status, role).toBe(403);
+      }
+
+      const stored = await payload.findByID({
+        collection: "api-tokens",
+        id,
+        depth: 0,
+      });
+      expect(stored.site).toBe(from);
+      expect(await reads(apiKey, own)).toBe(200);
+      expect(await reads(apiKey, other)).toBe(404);
+    });
+
+    it("can still be renamed, given a new key and switched off", async () => {
+      const { id, apiKey } = await issue();
+      const own = await published(from);
+      const superAdmin = { token: tokens["super-admin"] };
+      const patch = (data: object) =>
+        send("PATCH", `/api/api-tokens/${id}`, superAdmin, data);
+
+      const renamed = await patch({ name: "renamed", site: from });
+      expect(renamed.status, renamed.message).toBe(200);
+      const next = `rotated-${id}-${Date.now()}-abcdefghijklmnop`;
+      const rotated = await patch({ apiKey: next, enableAPIKey: true });
+      expect(rotated.status, rotated.message).toBe(200);
+      expect(await reads(apiKey, own)).not.toBe(200);
+      expect(await reads(next, own)).toBe(200);
+      const off = await patch({ active: false });
+      expect(off.status, off.message).toBe(200);
+      expect(await reads(next, own)).not.toBe(200);
+    });
+  });
 });

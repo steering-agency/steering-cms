@@ -1,6 +1,7 @@
 /**
- * A content record stays on the site it was created for, whoever asks. Restore
- * is covered too: a version from before a move would take the draft back.
+ * A record stays on the site it was created for, whoever asks: content, and an
+ * API token, whose key would otherwise start reading another site. Restore is
+ * covered too: a version from before a move would take the draft back.
  */
 import {
   APIError,
@@ -9,9 +10,12 @@ import {
   type Plugin,
 } from "payload";
 import { extractID } from "@/lib/extractID";
-import { SITE_CONTENT } from "@/lib/siteOwned";
+import { SITE_OWNED } from "@/lib/siteOwned";
 
 export const SITE_FIXED = "The site of a record cannot be changed.";
+
+export const TOKEN_SITE_FIXED =
+  "An API token cannot be moved to another site. Create a token for that site.";
 
 export const OTHER_SITE_VERSION =
   "This version belongs to another site and cannot be restored.";
@@ -44,7 +48,13 @@ export const keepSite: CollectionBeforeValidateHook = async ({
     {
       collection: collection.slug,
       id,
-      errors: [{ path: "site", message: SITE_FIXED }],
+      errors: [
+        {
+          path: "site",
+          message:
+            collection.slug === "api-tokens" ? TOKEN_SITE_FIXED : SITE_FIXED,
+        },
+      ],
     },
     req.t,
   );
@@ -54,7 +64,7 @@ export const keepSite: CollectionBeforeValidateHook = async ({
 export const fixedSite: Plugin = (config) => ({
   ...config,
   collections: (config.collections ?? []).map((collection) =>
-    (SITE_CONTENT as readonly string[]).includes(collection.slug)
+    (SITE_OWNED as readonly string[]).includes(collection.slug)
       ? {
           ...collection,
           hooks: {

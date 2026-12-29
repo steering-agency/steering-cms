@@ -270,9 +270,9 @@ Page and post bodies offer paragraphs, headings 2 and 3, bold, italic, links, or
 
 - Restoring a version always makes a draft. The live page changes only when the draft is published. A Local API caller must pass `draft: true`.
 - The published version stays in the history even after 50 later versions.
-- A whole document is published. `publishSpecificLocale` is refused.
+- A whole document is published. `publishSpecificLocale` is refused. The admin may still offer "Publish in <language>"; it is refused too.
 - A site with pages, posts, projects, media, redirects, settings, a menu, a footer or an API token cannot be deleted.
-- The site of a record cannot be changed after it is created.
+- The site of a record or an API token cannot be changed after it is created. To give a frontend access to another site, create a token for that site.
 
 ### Outbound URLs
 

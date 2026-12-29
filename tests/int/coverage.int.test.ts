@@ -10,7 +10,7 @@ import { fa } from "@payloadcms/translations/languages/fa";
 import { keepSite } from "@/hooks/keepSite";
 import { noLanguageFallback } from "@/hooks/noLanguageFallback";
 import { refuseSingleLanguagePublish } from "@/hooks/refuseSingleLanguagePublish";
-import { SITE_CONTENT, SITE_OWNED } from "@/lib/siteOwned";
+import { SITE_OWNED } from "@/lib/siteOwned";
 import { VERSIONS_PER_DOC } from "@/lib/versionRetention";
 import { getTestPayload } from "./helpers";
 
@@ -107,7 +107,7 @@ describe("coverage of the editorial rules", () => {
         ).toContain(`${collection.slug}:${path}`);
       }
     }
-    for (const slug of SITE_CONTENT) {
+    for (const slug of SITE_OWNED) {
       const collection = collections.find((c) => c.slug === slug)!;
       expect(collection.hooks.beforeValidate, slug).toContain(keepSite);
     }
