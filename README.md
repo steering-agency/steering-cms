@@ -98,6 +98,7 @@ pnpm ops:admin recover admin@example.com
 | `CMS_JOBS_KEEP_SUCCEEDED_DAYS` | Days a succeeded job is kept. Default `30`, at least 1.                     |
 | `CMS_JOBS_KEEP_FAILED_DAYS`    | Days a failed or cancelled job is kept. Default `90`, at least 1.           |
 | `MEDIA_STORAGE_*`              | When `MEDIA_STORAGE_BUCKET` is set, the access key and secret are required. |
+| `CMS_DEFAULT_LOCALE`           | Default content language, `fa` or `en`. Default `fa`.                       |
 | `MEDIA_PUBLIC_BASE_URL`        | Optional public media origin, no trailing slash.                            |
 | `PREVIEW_TOKEN_TTL_SECONDS`    | Default `600`.                                                              |
 | `WEBHOOK_TIMEOUT_MS`           | Default `5000`, at most `120000`. A larger value is refused.                |
@@ -127,7 +128,7 @@ Never enable schema `push` in production. This repo sets `push: false`.
 
 `pnpm migrate`, which the `cms-migrate` image runs, is the only supported way to migrate. It takes a lock in the database, so when several runners start together one migrates and the others wait, then find nothing to do.
 
-`pnpm ops:preflight` runs the same checks and changes nothing. With Compose: `docker compose run --rm cms-migrate pnpm ops:preflight`.
+`pnpm ops:preflight` runs the same checks and changes nothing. Both also list [stored slugs](#legacy-slugs) that need a decision, and [page and post bodies with other heading levels](#editorial-links). With Compose: `docker compose run --rm cms-migrate pnpm ops:preflight`.
 
 Both stop without changing anything when:
 
@@ -191,9 +192,36 @@ With Compose: `docker compose run --rm cms-migrate pnpm ops:jobs`.
 
 ## Unique slugs and redirects
 
-A slug is unique within one site, one collection (pages, posts or projects) and one language. It is taken while another document has it live or in its latest version, so a published page with an unpublished rename holds both slugs. The same slug is allowed on another site, in another collection or in another language.
+A page, post or project has one slug, the same in every language. It is made from the title in the default language when that title has Latin letters; otherwise it must be typed. It has at most 100 characters and is changed in the default language; it is read-only in the other one. A document first written in the other language takes its slug from that title until the default language sets one.
+
+A slug is unique within one site and one collection. It is taken while another document has it live or in its latest version, so a published page with an unpublished rename holds both slugs. The same slug is allowed on another site or in another collection.
 
 Duplicating a document gives the copy a new slug such as `about-copy-7f3a`.
+
+### Legacy slugs
+
+Documents saved by an earlier version may hold a different slug in each language, a slug over 100 characters, or a slug that another document uses in the other language. No save changes a stored address by the way:
+
+- A document with two addresses keeps both through ordinary saves. Changing one of them alone is refused, and so is publishing a draft that would move a published one. The message names the addresses.
+- A published over-long or malformed slug stays until someone replaces it. A new one must be well formed, and so must one going live for the first time.
+- A save that would give a document a slug another one holds is refused with `Slug already used (<language>)`.
+
+**Take the inventory before upgrading over existing data.** Run the new version's `pnpm ops:preflight` against the database. It changes nothing and lists, with site and document ID, every document with more than one address, an over-long or malformed slug, or a slug that another document uses in another language.
+
+Settle each entry:
+
+1. Choose one slug. It must be free on that site and collection, in both languages.
+2. Set it for every language. In the earlier version, type it in both languages in the admin and publish. After upgrading, send it in one write, since the admin edits one language at a time:
+
+   ```
+   PATCH /api/pages/<id>?locale=all
+   {"slug": {"fa": "<slug>", "en": "<slug>"}, "_status": "published"}
+   ```
+
+   Publishing puts the latest version live, so publish or discard pending changes first. For a document that is not published, send `"_status": "draft"` and add `&draft=true`.
+
+3. Redirect every published address that changed. There are no automatic redirects: add one under Redirects from each old path, exactly as the website serves it, language prefix included, to the new path.
+4. Run the preflight again until it lists nothing you have not decided to keep.
 
 A redirect's `from` path is unique within a site, whatever its locale setting.
 
@@ -232,7 +260,23 @@ Navigation and footer URLs also accept a `#fragment` or a `?query` on the curren
 
 Everything else is rejected, including relative paths such as `about`, `./x` and `../x`, protocol-relative `//host`, backslashes, control characters, embedded credentials and other schemes.
 
-**Before deploying over existing data**, inspect the stored redirect targets and navigation, footer and social URLs, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field.
+Links inside rich text follow the same rules as redirect targets, through every way of writing. A link to a document may point at a page, post or project.
+
+Page and post bodies offer paragraphs, headings 2 and 3, bold, italic, links, ordered and unordered lists, block quotes and line breaks. Other blocks are refused. Other formatting, such as underline or alignment, is removed from what a save adds, but never from what is stored: a body that already holds a kind of formatting keeps it, in that language. Project bodies keep the wider editor.
+
+A stored heading of level 1, 4, 5 or 6 keeps its level through edits in the admin and the API. A save cannot add one, or change one to another of these levels: splitting such a heading, or pasting one in, is refused with a message. To correct a heading, select it and choose Heading 2 or 3. A restored or duplicated version keeps its own headings, so an earlier version can bring one back, as a draft.
+
+**Before deploying over existing data**, inspect the stored redirect targets, navigation, footer and social URLs, and rich text, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field. In page and post bodies this means unsafe links and other blocks, such as images, tables, rules or check lists; formatting and heading levels block nothing. Correct them in the earlier version's admin, before upgrading: the new admin cannot open a body that holds an image, table, rule or embedded record (correct those through the API).
+
+The new version's `pnpm ops:preflight` lists every page and post with a heading of another level, in each language: published, latest version and earlier versions. It does not list the blocks or links above.
+
+## Editorial safety
+
+- Restoring a version always makes a draft. The live page changes only when the draft is published. A Local API caller must pass `draft: true`.
+- The published version stays in the history even after 50 later versions.
+- A whole document is published. `publishSpecificLocale` is refused. The admin may still offer "Publish in <language>"; it is refused too.
+- A site with pages, posts, projects, media, redirects, settings, a menu, a footer or an API token cannot be deleted.
+- The site of a record or an API token cannot be changed after it is created. To give a frontend access to another site, create a token for that site.
 
 ### Outbound URLs
 
@@ -299,9 +343,11 @@ Restricted site fields are `revalidateUrl`, `revalidateSecret`, `previewUrl`, an
 
 ## Localization
 
-Locales are `fa` (default, RTL) and `en`. Empty English values fall back to Persian in the admin and in the default API.
+Locales are `fa` (RTL) and `en`. `CMS_DEFAULT_LOCALE` chooses the default one. A field is never filled from the other language: an empty value is returned empty, also when a request names a `fallback-locale`. A request without `locale`, or with one the CMS does not have, is in the default language.
 
-Frontends request public pages with `?locale=<l>&fallback-locale=none`. A document whose `title` is empty in that locale is untranslated. The frontend returns 404 and omits that locale from hreflang and the sitemap.
+Frontends request public pages with `?locale=<l>`. A document whose `title` is empty in that locale is untranslated. The frontend returns 404 and omits that locale from hreflang and the sitemap.
+
+Publishing with `locale=all` checks the required fields of every language.
 
 Publish status is per document.
 
@@ -316,7 +362,7 @@ Authorization: api-tokens API-Key <key>
 Example:
 
 ```
-GET /api/pages?where[slug][equals]=about&locale=fa&fallback-locale=none&depth=1
+GET /api/pages?where[slug][equals]=about&locale=fa&depth=1
 ```
 
 ### Query limits

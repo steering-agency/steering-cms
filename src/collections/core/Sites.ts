@@ -11,6 +11,7 @@ import { validateSiteSecret } from "@/lib/secretPolicy";
 import { validateOutboundUrl } from "@/lib/urlPolicy";
 import { LOCALE_CODES } from "@/lib/locales";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
+import { refuseUsedSiteDelete } from "@/hooks/refuseUsedSiteDelete";
 
 const generateSecret = () => randomBytes(32).toString("base64url");
 
@@ -72,6 +73,7 @@ export const Sites: CollectionConfig = {
   },
   hooks: {
     beforeOperation: [forcePublishedForTokens],
+    beforeDelete: [refuseUsedSiteDelete],
     beforeValidate: [
       ({ data, originalDoc }) => {
         if (!data) return data;

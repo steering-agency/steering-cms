@@ -224,14 +224,6 @@ describe("unique slugs and redirects", () => {
       ).map((row) => [String(row._locale), row.slug_key]),
     );
 
-  /** A draft rename the way an older CMS version or direct SQL would do it. */
-  const forceDraftSlug = (id: number, locale: Locale, value: string) =>
-    query(
-      sql`UPDATE _pages_v_localized SET version_slug = ${value}
-           WHERE _locale = ${locale}
-             AND _parent_id = (SELECT id FROM _pages_v WHERE parent_id = ${id} AND latest)`,
-    );
-
   // ---- parallel writes ----
 
   for (const status of ["draft", "published"] as const) {
@@ -306,7 +298,7 @@ describe("unique slugs and redirects", () => {
 
   // ---- scope ----
 
-  it("allows one slug on two sites, in two languages, in three collections", async () => {
+  it("allows one slug on two sites and in three collections, not twice by language", async () => {
     const value = slug("scope");
     for (const status of ["published", "draft"] as const) {
       const name = `${value}-${status}`;
@@ -314,7 +306,7 @@ describe("unique slugs and redirects", () => {
       await created(name, { status, site: siteB });
       await created(name, { status, collection: "posts" });
       await created(name, { status, collection: "projects" });
-      await created(name, { status, locale: "en" });
+      expectTaken(await create(name, { status, locale: "en" }));
     }
   });
 
@@ -323,7 +315,7 @@ describe("unique slugs and redirects", () => {
   it("gives a duplicated page a new slug in every language", async () => {
     const value = slug("dup");
     const id = await created(value, { status: "published" });
-    const english = { title: "en", summary: "s", slug: `${value}-en` };
+    const english = { title: "en", summary: "s" };
     expect((await publish(id, english, "en")).status).toBe(200);
 
     const copies: Doc[] = [];
@@ -341,19 +333,22 @@ describe("unique slugs and redirects", () => {
       const ending = /-copy-([0-9a-f]{4})$/.exec(copy.fa);
       expect(ending, copy.fa).not.toBeNull();
       expect(copy.fa).toBe(`${value}-copy-${ending![1]}`);
-      expect(copy.en).toBe(`${value}-en-copy-${ending![1]}`);
+      expect(copy.en).toBe(copy.fa);
     }
     expect(slugs[0]!.fa).not.toBe(slugs[1]!.fa);
   });
 
   it("refuses publishing when the other language's slug is live elsewhere", async () => {
     const value = slug("other-lang");
-    const live = await created(value, { locale: "en", status: "published" });
-    const draft = await created(slug("other-lang-fa"));
-    expect((await draftRename(draft, slug("other-lang-en"), "en")).status).toBe(
-      200,
+    const live = await created(slug("other-lang-live"), {
+      status: "published",
+    });
+    const draft = await created(value);
+    // Stored before slugs were shared: a live page with its own English slug.
+    await query(
+      sql`UPDATE pages_localized SET slug = ${value}
+           WHERE _parent_id = ${live} AND _locale = 'en'`,
     );
-    await forceDraftSlug(draft, "en", value);
 
     const result = await publish(draft, {}, "fa");
     expectTaken(result);
@@ -386,7 +381,8 @@ describe("unique slugs and redirects", () => {
     expect((await draftRename(other, slug("r-free"))).status).toBe(200);
     const restored = await restore(false);
     expect(restored.status, restored.message).toBe(200);
-    expect((await slugKeys(id)).fa).toBe(`${siteA}:${slug("r-old")}`);
+    expect((await slugKeys(id)).fa).toBe(`${siteA}:${slug("r-new")}`);
+    expect((await latest(id)).slug).toMatchObject({ fa: slug("r-old") });
   });
 
   it("keeps the slug reserved while unpublished and keys it on republishing", async () => {
@@ -407,7 +403,7 @@ describe("unique slugs and redirects", () => {
     const refused = await update(
       id,
       {
-        slug: { fa: slug("all-fa"), en: slug("all-en") },
+        slug: { fa: slug("all-en"), en: slug("all-fa") },
         _status: "published",
       },
       "locale=all",
@@ -417,6 +413,8 @@ describe("unique slugs and redirects", () => {
     const accepted = await update(
       id,
       {
+        // Every language has the slug, so publishing all of them needs titles.
+        title: { fa: "fa", en: "en" },
         slug: { fa: slug("all-fa"), en: slug("all-en2") },
         _status: "published",
       },
@@ -475,19 +473,17 @@ describe("unique slugs and redirects", () => {
     expect(await holders(slug("bulk-both"))).toHaveLength(2);
   });
 
-  it("checks a move to another site against that site", async () => {
+  it("refuses a move to another site, with a taken slug or a free one", async () => {
     await created(slug("move"), { site: siteB, status: "published" });
     const id = await created(slug("move"), { status: "published" });
 
-    expectTaken(await publish(id, { site: siteB }));
+    for (const extra of [{}, { slug: slug("move-2") }]) {
+      const result = await publish(id, { site: siteB, ...extra });
+      expect(result.status, result.message).toBe(400);
+      expect(result.errors.map((error) => error.path)).toContain("site");
+    }
     expect((await slugKeys(id)).fa).toBe(`${siteA}:${slug("move")}`);
-
-    const moved = await publish(id, { site: siteB, slug: slug("move-2") });
-    expect(moved.status, moved.message).toBe(200);
-    expect((await slugKeys(id)).fa).toBe(`${siteB}:${slug("move-2")}`);
-    expect((await create(slug("move"), { status: "published" })).status).toBe(
-      201,
-    );
+    expect(await holders(slug("move-2"))).toEqual([]);
   });
 
   // ---- the database on its own ----
@@ -625,24 +621,17 @@ describe("unique slugs and redirects", () => {
     expect((await waiting).status).toBe(201);
   });
 
-  it("locks the destination site of a move", async () => {
+  it("refuses a draft move without waiting for the other site's lock", async () => {
     const id = await created(slug("lock-move"), { site: siteB });
     const lock = await holdLock("pages", siteA);
-    let done = false;
-    const moving = update(id, { site: siteA }, "locale=fa&draft=true").then(
-      (result) => {
-        done = true;
-        return result;
-      },
-    );
     try {
-      await pause(1500);
-      expect(done).toBe(false);
-      expect(await lock.waiting()).toBe(1);
+      const moved = await update(id, { site: siteA }, "locale=fa&draft=true");
+      expect(moved.status, moved.message).toBe(400);
+      expect(await lock.waiting()).toBe(0);
     } finally {
       await lock.release();
     }
-    expect((await moving).status).toBe(200);
+    expect((await latest(id)).site).toBe(siteB);
   });
 
   it("gives up on a held lock without changing anything", async () => {

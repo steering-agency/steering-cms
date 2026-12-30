@@ -11,6 +11,7 @@ import {
 import { uniqueSlugs } from "@/hooks/uniqueSlugs";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { buildAdminPreview } from "@/lib/preview/adminPreview";
+import { VERSIONS_PER_DOC } from "@/lib/versionRetention";
 
 const revalidation = enqueueRevalidation("projects", { drafts: true });
 const slugs = uniqueSlugs("projects");
@@ -26,9 +27,9 @@ export const Projects: CollectionConfig = {
     preview: buildAdminPreview("projects"),
   },
   access: makeContentAccess({ drafts: true }),
-  versions: { drafts: true, maxPerDoc: 50 },
+  versions: { drafts: true, maxPerDoc: VERSIONS_PER_DOC },
   hooks: {
-    beforeOperation: [forcePublishedForTokens, trackBulkEdit],
+    beforeOperation: [forcePublishedForTokens, trackBulkEdit, slugs.note],
     beforeValidate: [slugs.lock],
     beforeChange: [slugs.checkBeforeWrite, revalidation.beforeChange],
     afterChange: [slugs.checkAfterWrite, revalidation.afterChange],

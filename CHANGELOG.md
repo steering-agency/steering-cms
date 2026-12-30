@@ -12,6 +12,15 @@ No version has been released or published yet.
 - MinIO moved out of `docker-compose.yml` into `docker-compose.s3.yml`, for development and tests only, without default credentials.
 - Storage settings without `MEDIA_STORAGE_BUCKET` are now refused instead of ignored.
 - `WEBHOOK_TIMEOUT_MS` above 120000 is refused.
+- Empty fields are no longer filled from the other language, and a `fallback-locale` parameter is ignored. A frontend that relied on this must handle empty values.
+- All languages of a page, post or project share one slug. **Before upgrading, run the new version's `pnpm ops:preflight`** and settle the slugs it lists, with redirects: see "Legacy slugs" in the README. A document whose languages differ keeps both addresses until one slug is set for every language.
+- A slug is at most 100 characters. A published longer one stays until it is replaced.
+- Restoring a version makes a draft and no longer publishes it. A Local API caller must pass `draft: true`.
+- Publishing a single language is refused.
+- A site that still has content cannot be deleted. The site of a record or an API token cannot be changed; create a new token for the other site.
+- Rich text is held to the editorial link rules, and page and post bodies to a smaller set of blocks. Stored content that breaks them blocks the next save of its document.
+- The page and post editor offers headings of level 2 and 3 only. A stored heading of another level keeps it, but no save adds one; a pasted level 1 heading is refused until it is changed. `pnpm ops:preflight` lists the pages and posts that hold one.
+- The page and post editor no longer offers underline, alignment and other formatting beyond bold and italic, and a save does not add them. Formatting already stored is kept.
 
 ### Added
 
@@ -20,6 +29,7 @@ No version has been released or published yet.
 - `/api/readyz`, administrator bootstrap and recovery, job retention and recovery of interrupted jobs.
 - A release verification script and a manually started workflow. Nothing is published.
 - An operations guide and a security policy.
+- `CMS_DEFAULT_LOCALE`, to make `en` or `fa` the default content language.
 
 ### Changed
 
@@ -30,4 +40,5 @@ No version has been released or published yet.
 ### Fixed
 
 - A save that the database did not keep is no longer reported as successful.
+- The published version of a document is no longer pushed out of its history by later drafts.
 - Lost database connections no longer stop the server.

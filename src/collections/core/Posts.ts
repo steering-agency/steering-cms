@@ -1,6 +1,7 @@
 import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
 import { publishedAtField } from "@/fields/publishedAt";
+import { ARTICLE, articleEditor } from "@/fields/richText";
 import { seoField } from "@/fields/seo";
 import { slugField, slugKeyField } from "@/fields/slug";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
@@ -12,6 +13,7 @@ import {
 import { uniqueSlugs } from "@/hooks/uniqueSlugs";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { buildAdminPreview } from "@/lib/preview/adminPreview";
+import { VERSIONS_PER_DOC } from "@/lib/versionRetention";
 
 const revalidation = enqueueRevalidation("posts", { drafts: true });
 const slugs = uniqueSlugs("posts");
@@ -25,9 +27,9 @@ export const Posts: CollectionConfig = {
     preview: buildAdminPreview("posts"),
   },
   access: makeContentAccess({ drafts: true }),
-  versions: { drafts: true, maxPerDoc: 50 },
+  versions: { drafts: true, maxPerDoc: VERSIONS_PER_DOC },
   hooks: {
-    beforeOperation: [forcePublishedForTokens, trackBulkEdit],
+    beforeOperation: [forcePublishedForTokens, trackBulkEdit, slugs.note],
     beforeValidate: [slugs.lock],
     beforeChange: [slugs.checkBeforeWrite, revalidation.beforeChange],
     afterChange: [slugs.checkAfterWrite, revalidation.afterChange],
@@ -41,7 +43,13 @@ export const Posts: CollectionConfig = {
     slugKeyField,
     { name: "excerpt", type: "textarea", localized: true },
     { name: "featuredImage", type: "upload", relationTo: "media" },
-    { name: "content", type: "richText", localized: true },
+    {
+      name: "content",
+      type: "richText",
+      localized: true,
+      editor: articleEditor,
+      custom: ARTICLE,
+    },
     seoField,
     publishedAtField,
   ],

@@ -24,6 +24,8 @@ x-cms-<tenant>-settings: &cms-<tenant>-settings
   PAYLOAD_SECRET: ${CMS_<TENANT>_PAYLOAD_SECRET:?}
   CMS_PUBLIC_URL: https://<cms-host>
   CMS_INSTANCE_ID: <tenant>
+  # Default content language, fa or en.
+  CMS_DEFAULT_LOCALE: ${CMS_<TENANT>_DEFAULT_LOCALE:-fa}
   CMS_EXTENSIONS: ${CMS_<TENANT>_EXTENSIONS:-}
   CMS_CORS_ORIGINS: ${CMS_<TENANT>_CORS_ORIGINS:-}
   CMS_JOBS_AUTORUN: ${CMS_<TENANT>_JOBS_AUTORUN:-true}

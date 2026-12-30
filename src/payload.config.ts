@@ -1,6 +1,5 @@
 import { postgresAdapter } from "@payloadcms/db-postgres";
 import { multiTenantPlugin } from "@payloadcms/plugin-multi-tenant";
-import { lexicalEditor } from "@payloadcms/richtext-lexical";
 import { s3Storage } from "@payloadcms/storage-s3";
 import { en } from "@payloadcms/translations/languages/en";
 import { fa } from "@payloadcms/translations/languages/fa";
@@ -19,11 +18,18 @@ import { Redirects } from "./collections/core/Redirects";
 import { Sites } from "./collections/core/Sites";
 import { Users } from "./collections/core/Users";
 import { buildExtensionCollections } from "./collections/extensions";
+import { applyDefaultRequestLanguage } from "./endpoints/defaultRequestLanguage";
+import { applySafeRestore } from "./endpoints/restoreAsDraft";
 import { healthz } from "./endpoints/healthz";
 import { previewContent } from "./endpoints/previewContent";
 import { readyz } from "./endpoints/readyz";
 import { env } from "./env";
+import { applyRichTextChecks, defaultEditor } from "./fields/richText";
 import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
+import { fixedSite } from "./hooks/keepSite";
+import { noLanguageFallback } from "./hooks/noLanguageFallback";
+import { readOwnLanguageOnly } from "./hooks/readOwnLanguageOnly";
+import { refuseSingleLanguagePublish } from "./hooks/refuseSingleLanguagePublish";
 import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
 import { SiteSettings } from "./globals/SiteSettings";
@@ -31,7 +37,9 @@ import { setUpJobMaintenance } from "./jobs/maintenance";
 import { revalidateSiteTask } from "./jobs/revalidateSite.task";
 import { surviveDroppedConnections } from "./lib/databaseConnections";
 import { isHeld } from "./lib/outboundHold";
+import { restoreWording } from "./lib/restoreWording";
 import { strictCommits, wholeBulkEdits } from "./lib/transactionIntegrity";
+import { keepPublishedVersion } from "./lib/versionRetention";
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
@@ -52,17 +60,19 @@ const config = buildConfig({
   graphQL: { disable: true },
   // A restored copy, for example, must not report to anyone.
   telemetry: false,
-  db: strictCommits(
-    postgresAdapter({
-      pool: { connectionString: env.DATABASE_URI },
-      push: false,
-      // A mistyped database name must fail, not create an empty database.
-      disableCreateDatabase: true,
-      migrationDir: path.resolve(dirname, "migrations"),
-      localesSuffix: "_localized",
-    }),
+  db: keepPublishedVersion(
+    strictCommits(
+      postgresAdapter({
+        pool: { connectionString: env.DATABASE_URI },
+        push: false,
+        // A mistyped database name must fail, not create an empty database.
+        disableCreateDatabase: true,
+        migrationDir: path.resolve(dirname, "migrations"),
+        localesSuffix: "_localized",
+      }),
+    ),
   ),
-  editor: lexicalEditor(),
+  editor: defaultEditor,
   sharp,
   // Payload only supports upload limits globally; `media` is the sole upload
   // collection. Oversized files are rejected with HTTP 413.
@@ -75,12 +85,14 @@ const config = buildConfig({
       { code: "fa", label: "فارسی", rtl: true },
       { code: "en", label: "English" },
     ],
-    defaultLocale: "fa",
-    fallback: true,
+    defaultLocale: env.CMS_DEFAULT_LOCALE,
+    // An empty field stays empty; it is never filled from the other language.
+    fallback: false,
   },
   i18n: {
     supportedLanguages: { fa, en },
     fallbackLanguage: "en",
+    translations: restoreWording,
   },
   collections: [
     Sites,
@@ -169,21 +181,32 @@ const config = buildConfig({
         },
       },
     }),
+    fixedSite,
     wholeBulkEdits,
   ],
 });
 
 /**
  * Payload adds its lock collection after plugins have run, so edit locks can
- * only be scoped on the finished config.
+ * only be scoped on the finished config. The other rules are applied here so
+ * that they cover whatever the finished config holds.
  */
 export default config.then((sanitized) => {
   for (const collection of sanitized.collections) {
     if (collection.slug === LOCKS_SLUG) {
       Object.assign(collection.access, lockedDocumentsAccess);
     } else if (!collection.slug.startsWith("payload-")) {
+      collection.hooks.beforeOperation.unshift(
+        refuseSingleLanguagePublish,
+        noLanguageFallback,
+      );
       collection.hooks.beforeOperation.push(ignoreForeignLocks);
+      collection.hooks.beforeRead.unshift(readOwnLanguageOnly);
     }
   }
+  applySafeRestore(sanitized);
+  applyRichTextChecks(sanitized);
+  // Last: it wraps the endpoints added above too.
+  applyDefaultRequestLanguage(sanitized);
   return sanitized;
 });
