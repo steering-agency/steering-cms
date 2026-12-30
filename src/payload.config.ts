@@ -28,6 +28,7 @@ import { applyRichTextChecks, defaultEditor } from "./fields/richText";
 import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
 import { fixedSite } from "./hooks/keepSite";
 import { noLanguageFallback } from "./hooks/noLanguageFallback";
+import { readOwnLanguageOnly } from "./hooks/readOwnLanguageOnly";
 import { refuseSingleLanguagePublish } from "./hooks/refuseSingleLanguagePublish";
 import { Footer } from "./globals/Footer";
 import { Navigation } from "./globals/Navigation";
@@ -200,6 +201,7 @@ export default config.then((sanitized) => {
         noLanguageFallback,
       );
       collection.hooks.beforeOperation.push(ignoreForeignLocks);
+      collection.hooks.beforeRead.unshift(readOwnLanguageOnly);
     }
   }
   applySafeRestore(sanitized);

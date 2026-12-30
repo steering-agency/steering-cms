@@ -9,6 +9,7 @@ import { checkRichTextField } from "@/fields/richText";
 import { fa } from "@payloadcms/translations/languages/fa";
 import { keepSite } from "@/hooks/keepSite";
 import { noLanguageFallback } from "@/hooks/noLanguageFallback";
+import { readOwnLanguageOnly } from "@/hooks/readOwnLanguageOnly";
 import { refuseSingleLanguagePublish } from "@/hooks/refuseSingleLanguagePublish";
 import { SITE_OWNED } from "@/lib/siteOwned";
 import { VERSIONS_PER_DOC } from "@/lib/versionRetention";
@@ -117,6 +118,14 @@ describe("coverage of the editorial rules", () => {
     for (const collection of collections) {
       expect(collection.hooks.beforeOperation, collection.slug).toContain(
         noLanguageFallback,
+      );
+    }
+  });
+
+  it("reads one language at a time on every collection", () => {
+    for (const collection of collections) {
+      expect(collection.hooks.beforeRead[0], collection.slug).toBe(
+        readOwnLanguageOnly,
       );
     }
   });

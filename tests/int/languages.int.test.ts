@@ -350,6 +350,97 @@ describe("languages", () => {
         });
         expect(list.docs[0]!.excerpt ?? null).toBeNull();
       });
+
+      it(`ignores it for versions through the Local API (${missing} empty)`, async () => {
+        const { empty, filled } = languages(missing);
+        const id = documents[missing];
+        const where = { parent: { equals: id } };
+        const stored = await payload.findVersions({
+          collection: "posts",
+          where,
+          locale: "all",
+          limit: 0,
+        });
+        // The other language has a value, so there is something to fill from.
+        expect(JSON.stringify(stored.docs[0])).toContain("other-language-only");
+        for (const fallbackLocale of [filled, [filled]] as const) {
+          const options = {
+            collection: "posts",
+            locale: empty,
+            fallbackLocale: fallbackLocale as never,
+          } as const;
+          const list = await payload.findVersions({ ...options, where });
+          expect(list.docs.length).toBeGreaterThan(0);
+          for (const { id: versionId, version } of list.docs) {
+            expect(version.excerpt ?? null).toBeNull();
+            const one = await payload.findVersionByID({
+              ...options,
+              id: String(versionId),
+            });
+            expect(one.version.excerpt ?? null).toBeNull();
+            expect(one.version.title).toBe(version.title);
+          }
+        }
+        // With access checks, as for a signed-in caller.
+        const user = await payload.findByID({
+          collection: "users",
+          id: (await payload.find({ collection: "users", limit: 1 })).docs[0]!
+            .id,
+        });
+        const checked = await payload.findVersionByID({
+          collection: "posts",
+          id: String(stored.docs[0]!.id),
+          locale: empty,
+          fallbackLocale: filled,
+          overrideAccess: false,
+          user: { ...user, role: "super-admin", collection: "users" },
+        });
+        expect(checked.version.excerpt ?? null).toBeNull();
+      });
+
+      it(`ignores it for a localized field in a group (${missing} empty)`, async () => {
+        const { empty, filled } = languages(missing);
+        const value = name();
+        const page = await payload.create({
+          collection: "pages",
+          locale: filled,
+          data: {
+            title: value,
+            slug: value,
+            site,
+            seo: { metaTitle: "other-language-only" },
+            _status: "published",
+          },
+        });
+        const answer = await payload.update({
+          collection: "pages",
+          id: page.id,
+          locale: empty,
+          fallbackLocale: filled,
+          data: { title: "titled", _status: "published" },
+        });
+        expect(answer.seo?.metaTitle ?? null).toBeNull();
+        const { docs } = await payload.findVersions({
+          collection: "pages",
+          where: { parent: { equals: page.id } },
+        });
+        const version = await payload.findVersionByID({
+          collection: "pages",
+          id: String(docs[0]!.id),
+          locale: empty,
+          fallbackLocale: filled,
+        });
+        expect(version.version.seo?.metaTitle ?? null).toBeNull();
+        // Its own language, and all of them, are still read.
+        for (const locale of [filled, "all"] as const) {
+          const own = await payload.findByID({
+            collection: "pages",
+            id: page.id,
+            locale,
+          });
+          expect(JSON.stringify(own.seo)).toContain("other-language-only");
+        }
+      });
     }
 
     it("fills nothing in a linked document", async () => {
