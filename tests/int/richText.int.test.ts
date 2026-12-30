@@ -17,6 +17,7 @@ import {
   type Versioned,
 } from "./fixtures";
 import { getTestPayload } from "./helpers";
+import { preflight } from "@/ops/preflight";
 
 type Node = Record<string, unknown>;
 
@@ -534,6 +535,133 @@ describe("rich text saved with more formatting than the editor offers", () => {
       expect(await held(collection, copy.doc!.id, true)).toEqual(old);
     });
   }
+
+  const LEGACY_LEVELS = ["h1", "h4", "h5", "h6"];
+  const titled = (tag: string, value = tag) =>
+    element("heading", [text(value)], { tag });
+  const tags = (content: unknown) =>
+    (content as { root: { children: Node[] } }).root.children
+      .filter((node) => node.type === "heading")
+      .map((node) => node.tag);
+
+  for (const collection of ["pages", "posts"] as const) {
+    it(`keeps the heading levels of ${collection} through other edits`, async () => {
+      const id = await made(collection);
+      const body = state(
+        ...LEGACY_LEVELS.map((tag) => titled(tag)),
+        paragraph(text()),
+      );
+      await plant(collection, id, body);
+      const edited = state(
+        ...LEGACY_LEVELS.map((tag) => titled(tag)),
+        paragraph(text("edited")),
+      );
+      // Saved and validated as published, as a draft, and in every language.
+      for (const [search, data] of [
+        ["locale=fa", { title: "t1", _status: "published" }],
+        ["locale=fa&draft=true", { title: "t2" }],
+        ["locale=en", { title: "t3", _status: "published" }],
+        ["locale=all", { _status: "published" }],
+        ["locale=fa", { content: edited, _status: "published" }],
+      ] as const) {
+        const answer = await patch(collection, id, data, search);
+        expect(answer.status, `${search} ${answer.message}`).toBe(200);
+        expect(tags(await held(collection, id, true)), search).toEqual(
+          LEGACY_LEVELS,
+        );
+      }
+      expect(tags(await held(collection, id))).toEqual(LEGACY_LEVELS);
+      const copy = await send(
+        "POST",
+        `/api/${collection}/${id}/duplicate?locale=fa&draft=true`,
+        { token },
+        { _status: "draft" },
+      );
+      expect(copy.status, copy.message).toBe(200);
+      expect(tags(await held(collection, copy.doc!.id, true))).toEqual(
+        LEGACY_LEVELS,
+      );
+    });
+
+    it(`adds no heading of another level to ${collection}, and lets each be corrected`, async () => {
+      const id = await made(collection);
+      await plant(collection, id, state(titled("h4")));
+      const before = await liveRows(payload, collection, id);
+      for (const content of [
+        state(titled("h4"), titled("h4", "second")),
+        state(titled("h4"), titled("h1")),
+        state(titled("h5")),
+      ]) {
+        const answer = await patch(collection, id, {
+          content,
+          _status: "published",
+        });
+        expect(answer.status, answer.message).toBe(400);
+        expect(answer.errors).toContainEqual(
+          expect.objectContaining({
+            path: "content",
+            message: expect.stringMatching(/Change the level \d heading/),
+          }),
+        );
+      }
+      // Another language holds none.
+      const english = await patch(
+        collection,
+        id,
+        { title: "t", content: state(titled("h4")), _status: "published" },
+        "locale=en",
+      );
+      expect(english.status, english.message).toBe(400);
+      expect(await liveRows(payload, collection, id)).toBe(before);
+
+      const fixed = await patch(collection, id, {
+        content: state(titled("h2", "h4")),
+        _status: "published",
+      });
+      expect(fixed.status, fixed.message).toBe(200);
+      expect(tags(await held(collection, id))).toEqual(["h2"]);
+      // Restoring the version from before brings its own heading back, as a
+      // draft: the live document stays corrected.
+      const [first] = await versionsOf(payload, collection, id);
+      const restored = await send(
+        "POST",
+        `/api/${collection}/versions/${first!.id}`,
+        { token },
+      );
+      expect(restored.status, restored.message).toBe(200);
+      expect(tags(await held(collection, id, true))).toEqual(["h4"]);
+      expect(tags(await held(collection, id))).toEqual(["h2"]);
+    });
+  }
+
+  it("lists other heading levels in the preflight, which changes nothing", async () => {
+    const id = await made("posts");
+    await plant("posts", id, state(titled("h1"), titled("h6"), titled("h2")));
+    // A later save, so that the planted versions include an earlier one.
+    for (const title of ["a", "b"]) {
+      const answer = await patch("posts", id, { title, _status: "published" });
+      expect(answer.status, answer.message).toBe(200);
+    }
+    const before = await liveRows(payload, "posts", id);
+    const versions = await versionsOf(payload, "posts", id);
+
+    const { warnings } = await preflight(
+      async (statement) => query(payload, sql.raw(statement)),
+      [],
+    );
+    const line = warnings.find(
+      (warning) =>
+        warning.startsWith("posts:") &&
+        warning.includes(`ID ${id} has headings`),
+    );
+    expect(line).toContain(`site ${site}`);
+    expect(line).toContain("fa published: h1 and h6");
+    expect(line).toContain("fa latest version: h1 and h6");
+    expect(line).toMatch(/fa earlier version \d+(, \d+)*: h1 and h6/);
+    expect(line).not.toMatch(/h2 |en /);
+    expect(await liveRows(payload, "posts", id)).toBe(before);
+    expect(await versionsOf(payload, "posts", id)).toEqual(versions);
+  });
 
   it("keeps it through an edit of the text, and adds no other kind", async () => {
     const id = await made("pages");

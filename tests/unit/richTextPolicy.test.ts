@@ -84,3 +84,48 @@ describe("formatting the restricted editor does not offer", () => {
     );
   });
 });
+
+describe("headings of other levels", () => {
+  const heading = (tag: string) => ({ type: "heading", tag, children: [] });
+  const check = (value: object, stored?: object) =>
+    checkRichText(value, { article: true, stored });
+
+  it("are refused where nothing is stored, saying what to change", () => {
+    for (const level of ["1", "4", "5", "6"]) {
+      expect(() => check(root(heading(`h${level}`)))).toThrow(
+        `Change the level ${level} heading to Heading 2 or 3.`,
+      );
+    }
+    for (const tag of ["h7", "script", ""]) {
+      expect(() => check(root(heading(tag)), root(heading(tag)))).toThrow(
+        "Not allowed here: headings other than level 2 and 3.",
+      );
+    }
+  });
+
+  it("are kept as stored, at any depth and in any order", () => {
+    const stored = root(heading("h1"), {
+      type: "quote",
+      children: [heading("h4")],
+    });
+    const value = root(heading("h4"), heading("h2"), heading("h1"));
+    expect(check(value, stored)).toEqual(value);
+  });
+
+  it("can be changed or removed", () => {
+    const stored = root(heading("h1"), heading("h5"));
+    const value = root(heading("h2"));
+    expect(check(value, stored)).toEqual(value);
+  });
+
+  it("do not grow in number, or change to another such level", () => {
+    const stored = root(heading("h4"));
+    for (const value of [
+      root(heading("h4"), heading("h4")),
+      root(heading("h1")),
+      root(heading("h5")),
+    ]) {
+      expect(() => check(value, stored)).toThrow(RichTextRefusal);
+    }
+  });
+});

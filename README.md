@@ -128,7 +128,7 @@ Never enable schema `push` in production. This repo sets `push: false`.
 
 `pnpm migrate`, which the `cms-migrate` image runs, is the only supported way to migrate. It takes a lock in the database, so when several runners start together one migrates and the others wait, then find nothing to do.
 
-`pnpm ops:preflight` runs the same checks and changes nothing. Both also list [stored slugs](#legacy-slugs) that need a decision. With Compose: `docker compose run --rm cms-migrate pnpm ops:preflight`.
+`pnpm ops:preflight` runs the same checks and changes nothing. Both also list [stored slugs](#legacy-slugs) that need a decision, and [page and post bodies with other heading levels](#editorial-links). With Compose: `docker compose run --rm cms-migrate pnpm ops:preflight`.
 
 Both stop without changing anything when:
 
@@ -264,7 +264,11 @@ Links inside rich text follow the same rules as redirect targets, through every 
 
 Page and post bodies offer paragraphs, headings 2 and 3, bold, italic, links, ordered and unordered lists, block quotes and line breaks. Other blocks are refused. Other formatting, such as underline or alignment, is removed from what a save adds, but never from what is stored: a body that already holds a kind of formatting keeps it, in that language. Project bodies keep the wider editor.
 
-**Before deploying over existing data**, inspect the stored redirect targets, navigation, footer and social URLs, and rich text, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field. In page and post bodies this means unsafe links and other blocks, such as images, tables, rules, check lists or other heading levels; formatting blocks nothing. Correct them in the earlier version's admin, before upgrading: the new admin cannot open a body that holds an image, table, rule or embedded record (correct those through the API), and it turns a heading of level 1, 4, 5 or 6 into level 3 when that body is edited.
+A stored heading of level 1, 4, 5 or 6 keeps its level through edits in the admin and the API. A save cannot add one, or change one to another of these levels: splitting such a heading, or pasting one in, is refused with a message. To correct a heading, select it and choose Heading 2 or 3. A restored or duplicated version keeps its own headings, so an earlier version can bring one back, as a draft.
+
+**Before deploying over existing data**, inspect the stored redirect targets, navigation, footer and social URLs, and rich text, and correct any value these rules reject. Such a value blocks the next save of the document that holds it, even when the edit is to another field. In page and post bodies this means unsafe links and other blocks, such as images, tables, rules or check lists; formatting and heading levels block nothing. Correct them in the earlier version's admin, before upgrading: the new admin cannot open a body that holds an image, table, rule or embedded record (correct those through the API).
+
+The new version's `pnpm ops:preflight` lists every page and post with a heading of another level, in each language: published, latest version and earlier versions. It does not list the blocks or links above.
 
 ## Editorial safety
 

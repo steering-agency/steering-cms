@@ -207,6 +207,18 @@ describe("coverage of the editorial rules", () => {
     }
   });
 
+  it("gives pages and posts the headings that keep a stored level", () => {
+    for (const { name, field } of richText()) {
+      if (name === "projects.content") continue;
+      const heading = (
+        field.editor as unknown as Editor
+      ).editorConfig.resolvedFeatureMap.get("heading")!;
+      expect((heading as { ClientFeature?: unknown }).ClientFeature, name).toBe(
+        "@/fields/articleHeading.client#ArticleHeadingFeatureClient",
+      );
+    }
+  });
+
   it("words the admin's restore in both languages", () => {
     const words = payload.config.i18n.translations as unknown as Record<
       string,

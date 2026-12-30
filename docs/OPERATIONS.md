@@ -202,7 +202,7 @@ Do not add the hold by hand to a database that is already restored and in use: t
 1. Read `CHANGELOG.md`, and pull or build the new images.
 2. Stop the CMS: `docker compose stop cms`. Published websites keep serving.
 3. Back up with the **new** `cms-ops` image: `docker compose run --rm cms-ops pnpm ops:backup upgrade`. It can back up the database of an earlier version.
-4. Check: `docker compose run --rm cms-migrate pnpm ops:preflight`. It changes nothing. Settle the slugs it lists, with their redirects, as in [Legacy slugs](../README.md#legacy-slugs). To do that in the old version's admin, start the old image again, then start over at step 2.
+4. Check: `docker compose run --rm cms-migrate pnpm ops:preflight`. It changes nothing. Settle the slugs it lists, with their redirects, as in [Legacy slugs](../README.md#legacy-slugs). It also lists headings of levels the editor no longer offers; saving keeps them, and they can be corrected before or after. To do that in the old version's admin, start the old image again, then start over at step 2.
 5. Migrate and start: `docker compose up -d`.
 6. Check `/api/readyz`, log in, try an edit, then let editors back.
 7. `docker compose run --rm cms-ops pnpm ops:backup upgraded`.

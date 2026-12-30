@@ -19,6 +19,7 @@ No version has been released or published yet.
 - Publishing a single language is refused.
 - A site that still has content cannot be deleted. The site of a record or an API token cannot be changed; create a new token for the other site.
 - Rich text is held to the editorial link rules, and page and post bodies to a smaller set of blocks. Stored content that breaks them blocks the next save of its document.
+- The page and post editor offers headings of level 2 and 3 only. A stored heading of another level keeps it, but no save adds one; a pasted level 1 heading is refused until it is changed. `pnpm ops:preflight` lists the pages and posts that hold one.
 - The page and post editor no longer offers underline, alignment and other formatting beyond bold and italic, and a save does not add them. Formatting already stored is kept.
 
 ### Added

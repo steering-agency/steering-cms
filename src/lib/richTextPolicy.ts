@@ -66,27 +66,36 @@ function checkLink(node: Node): Node {
   return { ...node, fields };
 }
 
-/** The formatting, beyond the restricted editor's, that a value holds. */
-type Formatting = {
+/** What a value holds beyond what the restricted editor offers. */
+type Legacy = {
   bits: number;
   aligned: boolean;
   indented: boolean;
   styles: Set<string>;
+  /** Headings of level 1, 4, 5 and 6, counted by tag. */
+  headings: Map<string, number>;
 };
+
+const OTHER_HEADING = /^h[1456]$/;
 
 const mayBeIndented = (node: Node) =>
   // A nested list item is indented by its depth.
   node.type === "listitem" || node.type === "list";
 
-function formattingOf(value: unknown): Formatting {
-  const found: Formatting = {
+function legacyOf(value: unknown): Legacy {
+  const found: Legacy = {
     bits: 0,
     aligned: false,
     indented: false,
     styles: new Set(),
+    headings: new Map(),
   };
   const visit = (node: unknown): void => {
     if (!isObject(node)) return;
+    const tag = node.type === "heading" ? String(node.tag) : "";
+    if (OTHER_HEADING.test(tag)) {
+      found.headings.set(tag, (found.headings.get(tag) ?? 0) + 1);
+    }
     for (const bits of [node.format, node.textFormat]) {
       if (typeof bits === "number") found.bits |= bits;
     }
@@ -108,7 +117,7 @@ function formattingOf(value: unknown): Formatting {
  * already holds that kind of formatting: stored content is never altered by a
  * save.
  */
-function plain(node: Node, stored: Formatting): Node {
+function plain(node: Node, stored: Legacy): Node {
   const next = { ...node };
   const bits = TEXT_FORMATS | stored.bits;
   if (typeof next.format === "number") next.format &= bits;
@@ -123,7 +132,25 @@ function plain(node: Node, stored: Formatting): Node {
   return next;
 }
 
-function checkNode(value: unknown, kept: Formatting | null): Node {
+/**
+ * Levels 2 and 3, or one of the other headings the stored value holds: a save
+ * keeps those and never adds to their number.
+ */
+function checkHeading(tag: unknown, kept: Legacy): void {
+  if (tag === "h2" || tag === "h3") return;
+  const level = typeof tag === "string" && OTHER_HEADING.test(tag) ? tag : null;
+  const left = level ? (kept.headings.get(level) ?? 0) : 0;
+  if (level && left > 0) {
+    kept.headings.set(level, left - 1);
+    return;
+  }
+  throw notAllowed(
+    "headings other than level 2 and 3" +
+      (level ? `. Change the level ${level[1]} heading to Heading 2 or 3` : ""),
+  );
+}
+
+function checkNode(value: unknown, kept: Legacy | null): Node {
   if (!isObject(value) || typeof value.type !== "string") {
     throw notAllowed("content that is not rich text");
   }
@@ -131,9 +158,7 @@ function checkNode(value: unknown, kept: Formatting | null): Node {
   if (kept) {
     const type = value.type;
     if (!ARTICLE_TYPES.has(type)) throw notAllowed(type);
-    if (type === "heading" && node.tag !== "h2" && node.tag !== "h3") {
-      throw notAllowed("headings other than level 2 and 3");
-    }
+    if (type === "heading") checkHeading(node.tag, kept);
     if (type === "list" && node.listType === "check") {
       throw notAllowed("check lists");
     }
@@ -153,8 +178,10 @@ function checkNode(value: unknown, kept: Formatting | null): Node {
 /**
  * The value to store, or a `RichTextRefusal`. Links are checked everywhere.
  * With `article`, only the restricted editor's content is accepted: other
- * blocks are refused, and formatting it does not offer is removed, except the
- * kinds that `stored`, the value this one replaces, already holds.
+ * blocks and heading levels are refused, and formatting it does not offer is
+ * removed. What `stored` already holds may stay: those kinds of formatting, and
+ * headings of other levels, but no more of them. `stored` is the value being
+ * replaced, or for a restore or duplicate the one being copied.
  */
 export function checkRichText(
   value: unknown,
@@ -164,6 +191,6 @@ export function checkRichText(
   if (!isObject(value) || !isObject(value.root)) {
     throw notAllowed("content that is not rich text");
   }
-  const kept = article ? formattingOf(stored) : null;
+  const kept = article ? legacyOf(stored) : null;
   return { ...value, root: checkNode(value.root, kept) };
 }

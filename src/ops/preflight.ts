@@ -3,6 +3,7 @@
  * `problems` stop a migration. `warnings` are for the operator.
  */
 import { findDuplicates, formatDuplicate, type Query } from "./lib/duplicates";
+import { headingInventory } from "./lib/headingInventory";
 import { slugInventory } from "./lib/slugInventory";
 
 export type { Query };
@@ -15,6 +16,8 @@ export type Preflight = {
 
 const MIN_SERVER_VERSION = 160_000;
 const SLUG_TABLES = ["pages", "posts", "projects"] as const;
+/** The tables whose bodies have the restricted editor. */
+const BODY_TABLES = ["pages", "posts"] as const;
 
 async function checkLiveSlugKeys(query: Query): Promise<string[]> {
   const warnings: string[] = [];
@@ -102,6 +105,7 @@ export async function preflight(
     if (!schema.keyed && pending.length > 0) problems.push(...duplicates);
     else warnings.push(...duplicates);
     warnings.push(...(await slugInventory(query, SLUG_TABLES)));
+    warnings.push(...(await headingInventory(query, BODY_TABLES)));
   }
   if (schema?.keyed) warnings.push(...(await checkLiveSlugKeys(query)));
 

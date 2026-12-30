@@ -5,7 +5,6 @@
 import {
   BlockquoteFeature,
   BoldFeature,
-  HeadingFeature,
   InlineToolbarFeature,
   ItalicFeature,
   LinkFeature,
@@ -20,6 +19,7 @@ import {
   type FieldHook,
   type SanitizedConfig,
 } from "payload";
+import { ArticleHeadingFeature } from "@/fields/articleHeading";
 import { KeepStoredFormatsFeature } from "@/fields/keepStoredFormats";
 import { trimSpaces, validateLink } from "@/lib/linkPolicy";
 import {
@@ -69,7 +69,7 @@ export const ARTICLE = { article: true } as const;
 export const articleEditor = lexicalEditor({
   features: [
     ParagraphFeature(),
-    HeadingFeature({ enabledHeadingSizes: ["h2", "h3"] }),
+    ArticleHeadingFeature(),
     BoldFeature(),
     ItalicFeature(),
     linkFeature(),

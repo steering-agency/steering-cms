@@ -8,5 +8,7 @@ export default defineConfig({
     environment: "node",
     setupFiles: ["./vitest.setup.ts"],
     include: ["tests/unit/**/*.test.ts"],
+    // The admin's components import stylesheets, which Node cannot load.
+    server: { deps: { inline: [/@payloadcms/, "react-image-crop"] } },
   },
 });
