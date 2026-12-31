@@ -221,6 +221,15 @@ Limits of earlier images on a newer schema:
 
 Migrations take a lock, run one at a time and need a direct connection to Postgres. Details are in the README.
 
+### Rolling back the content model
+
+Take and test-restore a backup immediately before upgrading. If preflight lists incompatible navigation, correct those records and retry the upgrade. The migration repeats the check under a database lock before changing the schema or data.
+
+1. Pause editing. Before starting the previous image, deactivate every site with a website and revoke the remaining website tokens. Confirm that token reads are refused. Published websites can keep serving their stored content.
+2. Drain or discard queued deliveries before starting the previous image.
+3. Keep editing and token access paused while the previous image is running. Re-upgrade before resuming either. If anyone edited a document on the previous image, have an editor review, save and publish it again after re-upgrading.
+4. Leave the upgraded schema in place. The alternative is to restore the verified pre-upgrade backup using the restore procedure, which sets a fresh restore marker and omits edits made after that backup.
+
 ## Background jobs
 
 Each webhook is a job in the database. A server with `CMS_JOBS_AUTORUN=true` delivers waiting jobs and does the hourly upkeep. With several replicas, set it on exactly one. Give every service the same job settings; the Compose files do.
