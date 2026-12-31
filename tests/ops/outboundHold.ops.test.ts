@@ -159,7 +159,7 @@ describe("restore hold", () => {
     slug: string,
   ) => {
     const before = psql(url, "SELECT COALESCE(max(id), 0) FROM payload_jobs");
-    const response = await fetch(`${base}/api/pages`, {
+    const response = await fetch(`${base}/api/pages?locale=en`, {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({

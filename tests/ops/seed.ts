@@ -189,7 +189,7 @@ export async function seed(
         name: slug,
         slug,
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
         previewUrl: `https://${slug}.example.com`,
       },
     );
@@ -245,8 +245,8 @@ export async function seed(
   ) => {
     const { doc } = await api<Doc<Media>>(
       "POST",
-      "/api/media?locale=fa",
-      upload(file, name, type, { site, alt: `متن ${name}` }),
+      "/api/media?locale=en",
+      upload(file, name, type, { site, alt: `Description for ${name}` }),
     );
     return doc;
   };
@@ -285,7 +285,7 @@ export async function seed(
   removedUrls.push(replaced.url);
   const { doc: replacement } = await api<Doc<Media>>(
     "PATCH",
-    `/api/media/${replaced.id}?locale=fa`,
+    `/api/media/${replaced.id}?locale=en`,
     upload(await image("jpeg"), "second-version.jpg", "image/jpeg", {}),
   );
   media.push(replacement);
@@ -301,33 +301,74 @@ export async function seed(
     (
       await api<Doc<{ id: number }>>(
         "POST",
-        `/api/${collection}?locale=fa`,
+        `/api/${collection}?locale=en${data._status === "draft" ? "&draft=true" : ""}`,
         data,
       )
     ).doc.id;
-  const translate = (
+  const translateDraft = (
     collection: string,
     id: number,
     data: Record<string, unknown>,
-  ) => api("PATCH", `/api/${collection}/${id}?locale=en`, data);
+  ) =>
+    api("PATCH", `/api/${collection}/${id}?locale=fa&draft=true`, {
+      ...data,
+      _status: "draft",
+    });
+  const publishTranslation = async (
+    collection: string,
+    id: number,
+    data: Record<string, unknown>,
+  ) => {
+    await translateDraft(collection, id, data);
+    const path = `/api/${collection}/${id}`;
+    const state = await api<{ fingerprint: string }>(
+      "GET",
+      `${path}/language-state?locale=fa`,
+    );
+    await api("POST", `${path}/approve-language`, {
+      locale: "fa",
+      fingerprint: state.fingerprint,
+    });
+    await api("PATCH", `${path}?locale=en`, {
+      _status: "published",
+      languages: ["en", "fa"],
+    });
+  };
+  for (const item of [media[0]!, media[3]!]) {
+    await api("PATCH", `/api/media/${item.id}?locale=fa`, {
+      alt: `تصویر ${item.filename}`,
+      languages: ["en", "fa"],
+      confirmLanguages: ["fa"],
+    });
+  }
+  const postCategory = await create("categories", {
+    site: beta.id,
+    name: "News",
+    slug: "news",
+    kind: "post",
+  });
+  const projectCategory = await create("categories", {
+    site: alpha.id,
+    name: "Projects",
+    slug: "projects",
+    kind: "project",
+  });
 
   const pageId = await create("pages", {
     site: alpha.id,
-    title: "دربارهٔ ما",
-    slug: "about",
-    content: richText("سلام دنیا"),
-    _status: "published",
-  });
-  await translate("pages", pageId, {
     title: "About",
     slug: "about",
     content: richText("Hello world"),
     _status: "published",
   });
+  await publishTranslation("pages", pageId, {
+    title: "دربارهٔ ما",
+    content: richText("سلام دنیا"),
+  });
   // Published, then changed without publishing.
   const draftPageId = await create("pages", {
     site: alpha.id,
-    title: "تیم",
+    title: "Team",
     slug: "team",
     _status: "published",
   });
@@ -337,32 +378,36 @@ export async function seed(
   });
   const postId = await create("posts", {
     site: beta.id,
-    title: "خبر",
-    slug: "news",
-    excerpt: "خلاصه",
-    featuredImage: media[3]!.id,
-    content: richText("متن خبر"),
-    _status: "published",
-  });
-  await translate("posts", postId, {
     title: "News",
     slug: "news",
+    excerpt: "Summary",
+    category: postCategory,
+    featuredImage: media[3]!.id,
+    content: richText("News content"),
     _status: "published",
+  });
+  await publishTranslation("posts", postId, {
+    title: "خبر",
+    excerpt: "خلاصه",
+    content: richText("متن خبر"),
   });
   const projectId = await create("projects", {
     site: alpha.id,
-    title: "پروژه",
+    title: "Tower",
     slug: "tower",
-    summary: "خلاصه",
+    summary: "Summary",
+    client: "A studio",
+    category: projectCategory,
+    cover: media[0]!.id,
+    displayDate: "2025-01-01T00:00:00Z",
     year: 2025,
     gallery: [media[0]!.id, media[1]!.id],
     _status: "published",
   });
-  await translate("projects", projectId, {
-    title: "Tower",
-    slug: "tower",
-    summary: "Summary",
-    _status: "published",
+  await publishTranslation("projects", projectId, {
+    title: "پروژه",
+    summary: "خلاصه",
+    client: "استودیو",
   });
   await create("pages", {
     site: beta.id,
@@ -390,15 +435,18 @@ export async function seed(
       defaultOgImage: site.id === alpha.id ? media[0]!.id : media[3]!.id,
       contactEmail: "info@example.com",
       social: [{ platform: "website", url: "https://example.com" }],
+      _status: "published",
     });
     await create("navigation", {
       site: site.id,
-      items: [{ label: "خانه", type: "external", url: "/" }],
+      items: [{ label: "خانه", type: "external", url: "https://example.com/" }],
+      _status: "published",
     });
     await create("footer", {
       site: site.id,
       copyright: "۱۴۰۵",
       columns: [{ title: "پیوندها", links: [] }],
+      _status: "published",
     });
   }
 
@@ -406,17 +454,17 @@ export async function seed(
     const collection = (["pages", "posts"] as const)[index % 2]!;
     const id = await create(collection, {
       site: sites[index % sites.length]!.id,
-      title: `سند ${index}`,
+      title: `Document ${index}`,
       slug: `document-${index}`,
-      content: richText(`متن ${index} `.repeat(20)),
+      content: richText(`Text ${index} `.repeat(20)),
+      ...(collection === "posts" ? { category: postCategory } : {}),
       _status: index % 5 === 0 ? "draft" : "published",
     });
     if (index % 3 === 0) {
-      await translate(collection, id, {
-        title: `Document ${index}`,
-        slug: `document-${index}`,
-        content: richText(`Text ${index} `.repeat(20)),
-        _status: index % 5 === 0 ? "draft" : "published",
+      const save = index % 5 === 0 ? translateDraft : publishTranslation;
+      await save(collection, id, {
+        title: `سند ${index}`,
+        content: richText(`متن ${index} `.repeat(20)),
       });
     }
   }

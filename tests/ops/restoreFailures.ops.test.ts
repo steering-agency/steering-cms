@@ -65,11 +65,11 @@ beforeAll(async () => {
     const { doc: site } = await api<{ doc: { id: number } }>(
       "POST",
       "/api/sites",
-      { name: "alpha", slug: "alpha" },
+      { name: "alpha", slug: "alpha", defaultLocale: "en" },
     );
     await api(
       "POST",
-      "/api/media?locale=fa",
+      "/api/media?locale=en",
       upload(await image("jpeg"), "photo.jpg", "image/jpeg", {
         site: site.id,
         alt: "photo",
@@ -77,7 +77,7 @@ beforeAll(async () => {
     );
     await api(
       "POST",
-      "/api/media?locale=fa",
+      "/api/media?locale=en",
       upload(mp4(), "clip.mp4", "video/mp4", { site: site.id }),
     );
   });
@@ -683,11 +683,11 @@ describe("storage keys that may not do the job", () => {
         const { doc: site } = await api<{ doc: { id: number } }>(
           "POST",
           "/api/sites",
-          { name: "alpha", slug: "alpha" },
+          { name: "alpha", slug: "alpha", defaultLocale: "en" },
         );
         await api(
           "POST",
-          "/api/media?locale=fa",
+          "/api/media?locale=en",
           upload(await image("jpeg"), "photo.jpg", "image/jpeg", {
             site: site.id,
             alt: "photo",

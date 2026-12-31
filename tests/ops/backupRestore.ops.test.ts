@@ -201,7 +201,7 @@ describe.each(["local", "s3"] as const)("backup and restore, %s", (kind) => {
   it("records what it holds in the manifest, without any secret", async () => {
     const manifest = await verifySet(set);
     expect(manifest.label).toBe("scheduled");
-    expect(manifest.migrations).toHaveLength(2);
+    expect(manifest.migrations).toHaveLength(3);
     expect(manifest.settings.storage).toBe(kind);
     expect(manifest.secrets).toEqual(["PAYLOAD_SECRET"]);
     expect(manifest.media).toHaveLength(before.files.size);
@@ -324,13 +324,13 @@ describe.each(["local", "s3"] as const)("backup and restore, %s", (kind) => {
         const api = await apiAs(base, owner());
         const { doc: page } = await api<{ doc: { id: number } }>(
           "POST",
-          "/api/pages?locale=fa",
+          "/api/pages?locale=en",
           { site: alpha!.id, title: "تازه", slug: "after-restore" },
         );
         expect(page.id).toBeGreaterThan(seeded.draftPageId);
         const { doc: added } = await api<{ doc: { id: number } }>(
           "POST",
-          "/api/media?locale=fa",
+          "/api/media?locale=en",
           upload(await image("jpeg", 500, 300), "new.jpg", "image/jpeg", {
             site: alpha!.id,
             alt: "تازه",
@@ -452,11 +452,11 @@ describe.each(["local", "s3"] as const)("an encrypted backup, %s", (kind) => {
         const { doc: site } = await api<{ doc: { id: number } }>(
           "POST",
           "/api/sites",
-          { name: "alpha", slug: "alpha" },
+          { name: "alpha", slug: "alpha", defaultLocale: "en" },
         );
         const { doc } = await api<{ doc: { filename: string } }>(
           "POST",
-          "/api/media?locale=fa",
+          "/api/media?locale=en",
           upload(await image("jpeg"), name, "image/jpeg", {
             site: site.id,
             alt: "name",
@@ -527,13 +527,13 @@ describe.each(["local", "s3"] as const)(
           const { doc: site } = await api<{ doc: { id: number } }>(
             "POST",
             "/api/sites",
-            { name: "alpha", slug: "alpha" },
+            { name: "alpha", slug: "alpha", defaultLocale: "en" },
           );
           const add = async (name: string) =>
             (
               await api<{ doc: { id: number } }>(
                 "POST",
-                "/api/media?locale=fa",
+                "/api/media?locale=en",
                 upload(await image("jpeg", 1300, 700), name, "image/jpeg", {
                   site: site.id,
                   alt: name,
@@ -556,7 +556,7 @@ exec "$REAL" "$@"`,
             await waitUntil(() => existsSync(held), "the dump to be held");
             await api(
               "PATCH",
-              `/api/media/${replacedId}?locale=fa`,
+              `/api/media/${replacedId}?locale=en`,
               upload(replacement, "replacement.jpg", "image/jpeg", {}),
             );
             await api("DELETE", `/api/media/${deletedId}`);
@@ -614,7 +614,7 @@ describe("a backup taken while editors work", () => {
       const { doc: site } = await api<{ doc: { id: number } }>(
         "POST",
         "/api/sites",
-        { name: "live", slug: "live" },
+        { name: "live", slug: "live", defaultLocale: "en" },
       );
       let working = true;
       let added = 0;
@@ -622,7 +622,7 @@ describe("a backup taken while editors work", () => {
         while (working) {
           await api(
             "POST",
-            "/api/media?locale=fa",
+            "/api/media?locale=en",
             upload(
               await image("jpeg", 1300, 700),
               `live-${added}.jpg`,
@@ -630,7 +630,7 @@ describe("a backup taken while editors work", () => {
               { site: site.id, alt: "live" },
             ),
           );
-          await api("POST", "/api/pages?locale=fa", {
+          await api("POST", "/api/pages?locale=en", {
             site: site.id,
             title: `live ${added}`,
             slug: `live-${added}`,
@@ -669,7 +669,7 @@ describe("a backup from before the newest migration", () => {
   it("restores with the newer version and is then migrated", async () => {
     const old = addHarness(
       createProject({
-        remove: (file) => file.includes("unique_slugs_redirects"),
+        remove: (file) => file.includes("content_model"),
       }),
     );
     const source = createDatabase().url;
@@ -677,13 +677,13 @@ describe("a backup from before the newest migration", () => {
     expect(first.code, first.output).toBe(0);
     psql(
       source,
-      `INSERT INTO sites (name, slug, default_locale) VALUES ('Old', 'old', 'fa');
+      `INSERT INTO sites (name, slug, default_locale) VALUES ('Old', 'old', 'en');
        INSERT INTO pages (site_id, _status) VALUES (1, 'published');
        INSERT INTO pages_localized (title, slug, _locale, _parent_id)
-         VALUES ('Old page', 'old-page', 'fa', 1)`,
+         VALUES ('Old page', 'old-page', 'en', 1)`,
     );
     const set = await backedUp(old, source, temporaryFolder());
-    expect((await verifySet(set)).migrations).toHaveLength(1);
+    expect((await verifySet(set)).migrations).toHaveLength(2);
 
     const project = newProject();
     const target = createDatabase().url;
@@ -693,7 +693,7 @@ describe("a backup from before the newest migration", () => {
     expect(upgraded.code, upgraded.output).toBe(0);
     expect(
       psql(target, "SELECT count(*) FROM payload_migrations WHERE batch > 0"),
-    ).toBe("2");
+    ).toBe("3");
     expect(
       psql(target, "SELECT slug FROM pages_localized WHERE _parent_id = 1"),
     ).toBe("old-page");
