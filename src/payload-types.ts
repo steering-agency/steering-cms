@@ -71,6 +71,7 @@ export interface Config {
     sites: Site;
     users: User;
     'api-tokens': ApiToken;
+    categories: Category;
     media: Media;
     pages: Page;
     posts: Post;
@@ -90,6 +91,7 @@ export interface Config {
     sites: SitesSelect<false> | SitesSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
     'api-tokens': ApiTokensSelect<false> | ApiTokensSelect<true>;
+    categories: CategoriesSelect<false> | CategoriesSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     pages: PagesSelect<false> | PagesSelect<true>;
     posts: PostsSelect<false> | PostsSelect<true>;
@@ -253,17 +255,58 @@ export interface ApiToken {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "categories".
+ */
+export interface Category {
+  id: number;
+  site?: (number | null) | Site;
+  name?: string | null;
+  /**
+   * Lowercase Latin letters, digits and hyphens. Made from the title when empty. All languages share it; change it in the default language.
+   */
+  slug: string;
+  kind?: ('project' | 'post') | null;
+  order?: number | null;
+  languages?: ('en' | 'fa')[] | null;
+  approvals?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Maximum file size: 52,428,800 bytes.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "media".
  */
 export interface Media {
   id: number;
   site?: (number | null) | Site;
-  /**
-   * Required for images.
-   */
+  decorative?: boolean | null;
   alt?: string | null;
   caption?: string | null;
   credit?: string | null;
+  poster?: (number | null) | Media;
+  transcript?: string | null;
+  languages?: ('en' | 'fa')[] | null;
+  approvals?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedBy?: (number | null) | User;
   prefix?: string | null;
   _objectKey?: string | null;
   updatedAt: string;
@@ -312,6 +355,322 @@ export interface Page {
   id: number;
   site?: (number | null) | Site;
   title: string;
+  template?: ('standard' | 'home' | 'about' | 'services' | 'products' | 'contact') | null;
+  blocks?:
+    | (
+        | {
+            title?: string | null;
+            image?: (number | null) | Media;
+            artworkKey?: string | null;
+            note?: string | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'hero';
+          }
+        | {
+            heading?: string | null;
+            items?:
+              | {
+                  title?: string | null;
+                  image?: (number | null) | Media;
+                  iconKey?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            button?: {
+              label?: string | null;
+              type?: ('internal' | 'external' | 'path') | null;
+              reference?:
+                | ({
+                    relationTo: 'pages';
+                    value: number | Page;
+                  } | null)
+                | ({
+                    relationTo: 'posts';
+                    value: number | Post;
+                  } | null)
+                | ({
+                    relationTo: 'projects';
+                    value: number | Project;
+                  } | null)
+                | ({
+                    relationTo: 'categories';
+                    value: number | Category;
+                  } | null);
+              url?: string | null;
+              path?: string | null;
+              newTab?: boolean | null;
+            };
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'cardGrid';
+          }
+        | {
+            textParts?:
+              | {
+                  heading?: string | null;
+                  body?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            images?:
+              | {
+                  image?: (number | null) | Media;
+                  id?: string | null;
+                }[]
+              | null;
+            artworkKey?: string | null;
+            imageSide?: ('start' | 'end') | null;
+            links?:
+              | {
+                  platform?:
+                    | (
+                        | 'linkedin'
+                        | 'instagram'
+                        | 'x'
+                        | 'facebook'
+                        | 'youtube'
+                        | 'telegram'
+                        | 'website'
+                        | 'behance'
+                        | 'dribbble'
+                        | 'aparat'
+                        | 'whatsapp'
+                      )
+                    | null;
+                  url?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            button?: {
+              label?: string | null;
+              type?: ('internal' | 'external' | 'path') | null;
+              reference?:
+                | ({
+                    relationTo: 'pages';
+                    value: number | Page;
+                  } | null)
+                | ({
+                    relationTo: 'posts';
+                    value: number | Post;
+                  } | null)
+                | ({
+                    relationTo: 'projects';
+                    value: number | Project;
+                  } | null)
+                | ({
+                    relationTo: 'categories';
+                    value: number | Category;
+                  } | null);
+              url?: string | null;
+              path?: string | null;
+              newTab?: boolean | null;
+            };
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'mediaText';
+          }
+        | {
+            heading?: string | null;
+            source?: ('projects' | 'posts') | null;
+            mode?: ('chosen' | 'latest') | null;
+            items?:
+              | {
+                  document?:
+                    | ({
+                        relationTo: 'projects';
+                        value: number | Project;
+                      } | null)
+                    | ({
+                        relationTo: 'posts';
+                        value: number | Post;
+                      } | null);
+                  title?: string | null;
+                  description?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            limit?: number | null;
+            button?: {
+              label?: string | null;
+              type?: ('internal' | 'external' | 'path') | null;
+              reference?:
+                | ({
+                    relationTo: 'pages';
+                    value: number | Page;
+                  } | null)
+                | ({
+                    relationTo: 'posts';
+                    value: number | Post;
+                  } | null)
+                | ({
+                    relationTo: 'projects';
+                    value: number | Project;
+                  } | null)
+                | ({
+                    relationTo: 'categories';
+                    value: number | Category;
+                  } | null);
+              url?: string | null;
+              path?: string | null;
+              newTab?: boolean | null;
+            };
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'contentList';
+          }
+        | {
+            heading?: string | null;
+            items?:
+              | {
+                  name?: string | null;
+                  tagline?: string | null;
+                  styleKey?: string | null;
+                  button?: {
+                    label?: string | null;
+                    type?: ('internal' | 'external' | 'path') | null;
+                    reference?:
+                      | ({
+                          relationTo: 'pages';
+                          value: number | Page;
+                        } | null)
+                      | ({
+                          relationTo: 'posts';
+                          value: number | Post;
+                        } | null)
+                      | ({
+                          relationTo: 'projects';
+                          value: number | Project;
+                        } | null)
+                      | ({
+                          relationTo: 'categories';
+                          value: number | Category;
+                        } | null);
+                    url?: string | null;
+                    path?: string | null;
+                    newTab?: boolean | null;
+                  };
+                  id?: string | null;
+                }[]
+              | null;
+            button?: {
+              label?: string | null;
+              type?: ('internal' | 'external' | 'path') | null;
+              reference?:
+                | ({
+                    relationTo: 'pages';
+                    value: number | Page;
+                  } | null)
+                | ({
+                    relationTo: 'posts';
+                    value: number | Post;
+                  } | null)
+                | ({
+                    relationTo: 'projects';
+                    value: number | Project;
+                  } | null)
+                | ({
+                    relationTo: 'categories';
+                    value: number | Category;
+                  } | null);
+              url?: string | null;
+              path?: string | null;
+              newTab?: boolean | null;
+            };
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'productCards';
+          }
+        | {
+            heading?: string | null;
+            items?:
+              | {
+                  name?: string | null;
+                  image?: (number | null) | Media;
+                  artworkKey?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'logoStrip';
+          }
+        | {
+            heading?: string | null;
+            years?: number[] | null;
+            entries?:
+              | {
+                  title?: string | null;
+                  body?: string | null;
+                  artworkKey?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'timeline';
+          }
+        | {
+            groups?:
+              | {
+                  name?: string | null;
+                  subtitle?: string | null;
+                  body?: string | null;
+                  iconKey?: string | null;
+                  items?:
+                    | {
+                        title?: string | null;
+                        image?: (number | null) | Media;
+                        artworkKey?: string | null;
+                        id?: string | null;
+                      }[]
+                    | null;
+                  category?: (number | null) | Category;
+                  buttonLabel?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'featureGroups';
+          }
+        | {
+            layout?: ('single' | 'pair' | 'grid') | null;
+            images?:
+              | {
+                  image?: (number | null) | Media;
+                  id?: string | null;
+                }[]
+              | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'mediaGrid';
+          }
+        | {
+            video?: (number | null) | Media;
+            poster?: (number | null) | Media;
+            transcript?: string | null;
+            textParts?:
+              | {
+                  heading?: string | null;
+                  body?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            images?:
+              | {
+                  image?: (number | null) | Media;
+                  id?: string | null;
+                }[]
+              | null;
+            artworkKey?: string | null;
+            imageSide?: ('start' | 'end') | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'video';
+          }
+      )[]
+    | null;
   /**
    * Lowercase Latin letters, digits and hyphens. Made from the title when empty. All languages share it; change it in the default language.
    */
@@ -343,8 +702,20 @@ export interface Page {
    * Set automatically on first publish when empty.
    */
   publishedAt?: string | null;
+  languages?: ('en' | 'fa')[] | null;
+  approvals?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
+  deletedAt?: string | null;
   _status?: ('draft' | 'published') | null;
 }
 /**
@@ -355,6 +726,14 @@ export interface Post {
   id: number;
   site?: (number | null) | Site;
   title: string;
+  category?: (number | null) | Category;
+  resources?:
+    | {
+        label?: string | null;
+        url?: string | null;
+        id?: string | null;
+      }[]
+    | null;
   /**
    * Lowercase Latin letters, digits and hyphens. Made from the title when empty. All languages share it; change it in the default language.
    */
@@ -388,99 +767,21 @@ export interface Post {
    * Set automatically on first publish when empty.
    */
   publishedAt?: string | null;
+  languages?: ('en' | 'fa')[] | null;
+  approvals?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
+  deletedAt?: string | null;
   _status?: ('draft' | 'published') | null;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "redirects".
- */
-export interface Redirect {
-  id: number;
-  site?: (number | null) | Site;
-  from: string;
-  to: string;
-  type: '301' | '302';
-  locale?: ('fa' | 'en') | null;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "site-settings".
- */
-export interface SiteSetting {
-  id: number;
-  site?: (number | null) | Site;
-  siteTitle?: string | null;
-  tagline?: string | null;
-  defaultOgImage?: (number | null) | Media;
-  contactEmail?: string | null;
-  contactPhone?: string | null;
-  social?:
-    | {
-        platform: 'linkedin' | 'instagram' | 'x' | 'facebook' | 'youtube' | 'telegram' | 'website';
-        url: string;
-        id?: string | null;
-      }[]
-    | null;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "navigation".
- */
-export interface Navigation {
-  id: number;
-  site?: (number | null) | Site;
-  items?:
-    | {
-        label: string;
-        type: 'internal' | 'external';
-        reference?:
-          | ({
-              relationTo: 'pages';
-              value: number | Page;
-            } | null)
-          | ({
-              relationTo: 'posts';
-              value: number | Post;
-            } | null)
-          | ({
-              relationTo: 'projects';
-              value: number | Project;
-            } | null);
-        url?: string | null;
-        newTab?: boolean | null;
-        children?:
-          | {
-              label: string;
-              type: 'internal' | 'external';
-              reference?:
-                | ({
-                    relationTo: 'pages';
-                    value: number | Page;
-                  } | null)
-                | ({
-                    relationTo: 'posts';
-                    value: number | Post;
-                  } | null)
-                | ({
-                    relationTo: 'projects';
-                    value: number | Project;
-                  } | null);
-              url?: string | null;
-              newTab?: boolean | null;
-              id?: string | null;
-            }[]
-          | null;
-        id?: string | null;
-      }[]
-    | null;
-  updatedAt: string;
-  createdAt: string;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -495,7 +796,139 @@ export interface Project {
    */
   slug: string;
   slugKey?: string | null;
-  summary: string;
+  summary?: string | null;
+  category?: (number | null) | Category;
+  client?: string | null;
+  period?: string | null;
+  cover?: (number | null) | Media;
+  logo?: (number | null) | Media;
+  logoArtworkKey?: string | null;
+  links?:
+    | {
+        platform?:
+          | (
+              | 'linkedin'
+              | 'instagram'
+              | 'x'
+              | 'facebook'
+              | 'youtube'
+              | 'telegram'
+              | 'website'
+              | 'behance'
+              | 'dribbble'
+              | 'aparat'
+              | 'whatsapp'
+            )
+          | null;
+        url?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  sections?:
+    | (
+        | {
+            textParts?:
+              | {
+                  heading?: string | null;
+                  body?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            images?:
+              | {
+                  image?: (number | null) | Media;
+                  id?: string | null;
+                }[]
+              | null;
+            artworkKey?: string | null;
+            imageSide?: ('start' | 'end') | null;
+            links?:
+              | {
+                  platform?:
+                    | (
+                        | 'linkedin'
+                        | 'instagram'
+                        | 'x'
+                        | 'facebook'
+                        | 'youtube'
+                        | 'telegram'
+                        | 'website'
+                        | 'behance'
+                        | 'dribbble'
+                        | 'aparat'
+                        | 'whatsapp'
+                      )
+                    | null;
+                  url?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            button?: {
+              label?: string | null;
+              type?: ('internal' | 'external' | 'path') | null;
+              reference?:
+                | ({
+                    relationTo: 'pages';
+                    value: number | Page;
+                  } | null)
+                | ({
+                    relationTo: 'posts';
+                    value: number | Post;
+                  } | null)
+                | ({
+                    relationTo: 'projects';
+                    value: number | Project;
+                  } | null)
+                | ({
+                    relationTo: 'categories';
+                    value: number | Category;
+                  } | null);
+              url?: string | null;
+              path?: string | null;
+              newTab?: boolean | null;
+            };
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'mediaText';
+          }
+        | {
+            layout?: ('single' | 'pair' | 'grid') | null;
+            images?:
+              | {
+                  image?: (number | null) | Media;
+                  id?: string | null;
+                }[]
+              | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'mediaGrid';
+          }
+        | {
+            video?: (number | null) | Media;
+            poster?: (number | null) | Media;
+            transcript?: string | null;
+            textParts?:
+              | {
+                  heading?: string | null;
+                  body?: string | null;
+                  id?: string | null;
+                }[]
+              | null;
+            images?:
+              | {
+                  image?: (number | null) | Media;
+                  id?: string | null;
+                }[]
+              | null;
+            artworkKey?: string | null;
+            imageSide?: ('start' | 'end') | null;
+            id?: string | null;
+            blockName?: string | null;
+            blockType: 'video';
+          }
+      )[]
+    | null;
+  displayDate?: string | null;
   content?: {
     root: {
       type: string;
@@ -522,6 +955,169 @@ export interface Project {
     canonicalUrl?: string | null;
     noIndex?: boolean | null;
   };
+  languages?: ('en' | 'fa')[] | null;
+  approvals?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+  deletedAt?: string | null;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "redirects".
+ */
+export interface Redirect {
+  id: number;
+  site?: (number | null) | Site;
+  source?: 'manual' | null;
+  updatedBy?: (number | null) | User;
+  from: string;
+  to: string;
+  type: '301' | '302';
+  locale?: ('fa' | 'en') | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "site-settings".
+ */
+export interface SiteSetting {
+  id: number;
+  site?: (number | null) | Site;
+  siteTitle?: string | null;
+  tagline?: string | null;
+  defaultOgImage?: (number | null) | Media;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+  social?:
+    | {
+        platform?:
+          | (
+              | 'linkedin'
+              | 'instagram'
+              | 'x'
+              | 'facebook'
+              | 'youtube'
+              | 'telegram'
+              | 'website'
+              | 'behance'
+              | 'dribbble'
+              | 'aparat'
+              | 'whatsapp'
+            )
+          | null;
+        url?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  contacts?:
+    | {
+        kind?: ('email' | 'phone' | 'whatsapp' | 'telegram') | null;
+        label?: string | null;
+        value?: string | null;
+        url?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  languages?: ('en' | 'fa')[] | null;
+  approvals?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedBy?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "navigation".
+ */
+export interface Navigation {
+  id: number;
+  site?: (number | null) | Site;
+  items?:
+    | {
+        label?: string | null;
+        type?: ('internal' | 'external' | 'path') | null;
+        reference?:
+          | ({
+              relationTo: 'pages';
+              value: number | Page;
+            } | null)
+          | ({
+              relationTo: 'posts';
+              value: number | Post;
+            } | null)
+          | ({
+              relationTo: 'projects';
+              value: number | Project;
+            } | null)
+          | ({
+              relationTo: 'categories';
+              value: number | Category;
+            } | null);
+        url?: string | null;
+        path?: string | null;
+        newTab?: boolean | null;
+        visible?: boolean | null;
+        children?:
+          | {
+              label?: string | null;
+              type?: ('internal' | 'external' | 'path') | null;
+              reference?:
+                | ({
+                    relationTo: 'pages';
+                    value: number | Page;
+                  } | null)
+                | ({
+                    relationTo: 'posts';
+                    value: number | Post;
+                  } | null)
+                | ({
+                    relationTo: 'projects';
+                    value: number | Project;
+                  } | null)
+                | ({
+                    relationTo: 'categories';
+                    value: number | Category;
+                  } | null);
+              url?: string | null;
+              path?: string | null;
+              newTab?: boolean | null;
+              visible?: boolean | null;
+              id?: string | null;
+            }[]
+          | null;
+        id?: string | null;
+      }[]
+    | null;
+  languages?: ('en' | 'fa')[] | null;
+  approvals?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -535,11 +1131,11 @@ export interface Footer {
   site?: (number | null) | Site;
   columns?:
     | {
-        title: string;
+        title?: string | null;
         links?:
           | {
-              label: string;
-              type: 'internal' | 'external';
+              label?: string | null;
+              type?: ('internal' | 'external' | 'path') | null;
               reference?:
                 | ({
                     relationTo: 'pages';
@@ -552,9 +1148,15 @@ export interface Footer {
                 | ({
                     relationTo: 'projects';
                     value: number | Project;
+                  } | null)
+                | ({
+                    relationTo: 'categories';
+                    value: number | Category;
                   } | null);
               url?: string | null;
+              path?: string | null;
               newTab?: boolean | null;
+              visible?: boolean | null;
               id?: string | null;
             }[]
           | null;
@@ -562,8 +1164,20 @@ export interface Footer {
       }[]
     | null;
   copyright?: string | null;
+  languages?: ('en' | 'fa')[] | null;
+  approvals?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedBy?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
+  _status?: ('draft' | 'published') | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -692,6 +1306,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'api-tokens';
         value: number | ApiToken;
+      } | null)
+    | ({
+        relationTo: 'categories';
+        value: number | Category;
       } | null)
     | ({
         relationTo: 'media';
@@ -844,13 +1462,35 @@ export interface ApiTokensSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "categories_select".
+ */
+export interface CategoriesSelect<T extends boolean = true> {
+  site?: T;
+  name?: T;
+  slug?: T;
+  kind?: T;
+  order?: T;
+  languages?: T;
+  approvals?: T;
+  updatedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "media_select".
  */
 export interface MediaSelect<T extends boolean = true> {
   site?: T;
+  decorative?: T;
   alt?: T;
   caption?: T;
   credit?: T;
+  poster?: T;
+  transcript?: T;
+  languages?: T;
+  approvals?: T;
+  updatedBy?: T;
   prefix?: T;
   _objectKey?: T;
   updatedAt?: T;
@@ -906,6 +1546,240 @@ export interface MediaSelect<T extends boolean = true> {
 export interface PagesSelect<T extends boolean = true> {
   site?: T;
   title?: T;
+  template?: T;
+  blocks?:
+    | T
+    | {
+        hero?:
+          | T
+          | {
+              title?: T;
+              image?: T;
+              artworkKey?: T;
+              note?: T;
+              id?: T;
+              blockName?: T;
+            };
+        cardGrid?:
+          | T
+          | {
+              heading?: T;
+              items?:
+                | T
+                | {
+                    title?: T;
+                    image?: T;
+                    iconKey?: T;
+                    id?: T;
+                  };
+              button?:
+                | T
+                | {
+                    label?: T;
+                    type?: T;
+                    reference?: T;
+                    url?: T;
+                    path?: T;
+                    newTab?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        mediaText?:
+          | T
+          | {
+              textParts?:
+                | T
+                | {
+                    heading?: T;
+                    body?: T;
+                    id?: T;
+                  };
+              images?:
+                | T
+                | {
+                    image?: T;
+                    id?: T;
+                  };
+              artworkKey?: T;
+              imageSide?: T;
+              links?:
+                | T
+                | {
+                    platform?: T;
+                    url?: T;
+                    id?: T;
+                  };
+              button?:
+                | T
+                | {
+                    label?: T;
+                    type?: T;
+                    reference?: T;
+                    url?: T;
+                    path?: T;
+                    newTab?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        contentList?:
+          | T
+          | {
+              heading?: T;
+              source?: T;
+              mode?: T;
+              items?:
+                | T
+                | {
+                    document?: T;
+                    title?: T;
+                    description?: T;
+                    id?: T;
+                  };
+              limit?: T;
+              button?:
+                | T
+                | {
+                    label?: T;
+                    type?: T;
+                    reference?: T;
+                    url?: T;
+                    path?: T;
+                    newTab?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        productCards?:
+          | T
+          | {
+              heading?: T;
+              items?:
+                | T
+                | {
+                    name?: T;
+                    tagline?: T;
+                    styleKey?: T;
+                    button?:
+                      | T
+                      | {
+                          label?: T;
+                          type?: T;
+                          reference?: T;
+                          url?: T;
+                          path?: T;
+                          newTab?: T;
+                        };
+                    id?: T;
+                  };
+              button?:
+                | T
+                | {
+                    label?: T;
+                    type?: T;
+                    reference?: T;
+                    url?: T;
+                    path?: T;
+                    newTab?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        logoStrip?:
+          | T
+          | {
+              heading?: T;
+              items?:
+                | T
+                | {
+                    name?: T;
+                    image?: T;
+                    artworkKey?: T;
+                    id?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        timeline?:
+          | T
+          | {
+              heading?: T;
+              years?: T;
+              entries?:
+                | T
+                | {
+                    title?: T;
+                    body?: T;
+                    artworkKey?: T;
+                    id?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        featureGroups?:
+          | T
+          | {
+              groups?:
+                | T
+                | {
+                    name?: T;
+                    subtitle?: T;
+                    body?: T;
+                    iconKey?: T;
+                    items?:
+                      | T
+                      | {
+                          title?: T;
+                          image?: T;
+                          artworkKey?: T;
+                          id?: T;
+                        };
+                    category?: T;
+                    buttonLabel?: T;
+                    id?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        mediaGrid?:
+          | T
+          | {
+              layout?: T;
+              images?:
+                | T
+                | {
+                    image?: T;
+                    id?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        video?:
+          | T
+          | {
+              video?: T;
+              poster?: T;
+              transcript?: T;
+              textParts?:
+                | T
+                | {
+                    heading?: T;
+                    body?: T;
+                    id?: T;
+                  };
+              images?:
+                | T
+                | {
+                    image?: T;
+                    id?: T;
+                  };
+              artworkKey?: T;
+              imageSide?: T;
+              id?: T;
+              blockName?: T;
+            };
+      };
   slug?: T;
   slugKey?: T;
   content?: T;
@@ -919,8 +1793,12 @@ export interface PagesSelect<T extends boolean = true> {
         noIndex?: T;
       };
   publishedAt?: T;
+  languages?: T;
+  approvals?: T;
+  updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+  deletedAt?: T;
   _status?: T;
 }
 /**
@@ -930,6 +1808,14 @@ export interface PagesSelect<T extends boolean = true> {
 export interface PostsSelect<T extends boolean = true> {
   site?: T;
   title?: T;
+  category?: T;
+  resources?:
+    | T
+    | {
+        label?: T;
+        url?: T;
+        id?: T;
+      };
   slug?: T;
   slugKey?: T;
   excerpt?: T;
@@ -945,8 +1831,12 @@ export interface PostsSelect<T extends boolean = true> {
         noIndex?: T;
       };
   publishedAt?: T;
+  languages?: T;
+  approvals?: T;
+  updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+  deletedAt?: T;
   _status?: T;
 }
 /**
@@ -955,6 +1845,8 @@ export interface PostsSelect<T extends boolean = true> {
  */
 export interface RedirectsSelect<T extends boolean = true> {
   site?: T;
+  source?: T;
+  updatedBy?: T;
   from?: T;
   to?: T;
   type?: T;
@@ -980,8 +1872,21 @@ export interface SiteSettingsSelect<T extends boolean = true> {
         url?: T;
         id?: T;
       };
+  contacts?:
+    | T
+    | {
+        kind?: T;
+        label?: T;
+        value?: T;
+        url?: T;
+        id?: T;
+      };
+  languages?: T;
+  approvals?: T;
+  updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+  _status?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -996,7 +1901,9 @@ export interface NavigationSelect<T extends boolean = true> {
         type?: T;
         reference?: T;
         url?: T;
+        path?: T;
         newTab?: T;
+        visible?: T;
         children?:
           | T
           | {
@@ -1004,13 +1911,19 @@ export interface NavigationSelect<T extends boolean = true> {
               type?: T;
               reference?: T;
               url?: T;
+              path?: T;
               newTab?: T;
+              visible?: T;
               id?: T;
             };
         id?: T;
       };
+  languages?: T;
+  approvals?: T;
+  updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+  _status?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1029,14 +1942,20 @@ export interface FooterSelect<T extends boolean = true> {
               type?: T;
               reference?: T;
               url?: T;
+              path?: T;
               newTab?: T;
+              visible?: T;
               id?: T;
             };
         id?: T;
       };
   copyright?: T;
+  languages?: T;
+  approvals?: T;
+  updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+  _status?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -1048,6 +1967,99 @@ export interface ProjectsSelect<T extends boolean = true> {
   slug?: T;
   slugKey?: T;
   summary?: T;
+  category?: T;
+  client?: T;
+  period?: T;
+  cover?: T;
+  logo?: T;
+  logoArtworkKey?: T;
+  links?:
+    | T
+    | {
+        platform?: T;
+        url?: T;
+        id?: T;
+      };
+  sections?:
+    | T
+    | {
+        mediaText?:
+          | T
+          | {
+              textParts?:
+                | T
+                | {
+                    heading?: T;
+                    body?: T;
+                    id?: T;
+                  };
+              images?:
+                | T
+                | {
+                    image?: T;
+                    id?: T;
+                  };
+              artworkKey?: T;
+              imageSide?: T;
+              links?:
+                | T
+                | {
+                    platform?: T;
+                    url?: T;
+                    id?: T;
+                  };
+              button?:
+                | T
+                | {
+                    label?: T;
+                    type?: T;
+                    reference?: T;
+                    url?: T;
+                    path?: T;
+                    newTab?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        mediaGrid?:
+          | T
+          | {
+              layout?: T;
+              images?:
+                | T
+                | {
+                    image?: T;
+                    id?: T;
+                  };
+              id?: T;
+              blockName?: T;
+            };
+        video?:
+          | T
+          | {
+              video?: T;
+              poster?: T;
+              transcript?: T;
+              textParts?:
+                | T
+                | {
+                    heading?: T;
+                    body?: T;
+                    id?: T;
+                  };
+              images?:
+                | T
+                | {
+                    image?: T;
+                    id?: T;
+                  };
+              artworkKey?: T;
+              imageSide?: T;
+              id?: T;
+              blockName?: T;
+            };
+      };
+  displayDate?: T;
   content?: T;
   location?: T;
   year?: T;
@@ -1062,8 +2074,12 @@ export interface ProjectsSelect<T extends boolean = true> {
         canonicalUrl?: T;
         noIndex?: T;
       };
+  languages?: T;
+  approvals?: T;
+  updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+  deletedAt?: T;
   _status?: T;
 }
 /**
