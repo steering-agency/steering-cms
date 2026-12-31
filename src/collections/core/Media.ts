@@ -6,6 +6,14 @@ import {
   mediaUnlock,
   mediaUpdate,
 } from "@/access/media";
+import { body, media } from "@/fields/contentModel";
+import { publicationFields } from "@/fields/publication";
+import { env } from "@/env";
+import {
+  planLocalMediaWrite,
+  publishLocalMedia,
+  retireLocalMedia,
+} from "@/hooks/localMediaWrites";
 import { setMediaPrefix } from "@/hooks/setMediaPrefix";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
 
@@ -14,7 +22,11 @@ export const Media: CollectionConfig = {
   labels: { singular: "Media", plural: "Media" },
   admin: {
     useAsTitle: "filename",
-    defaultColumns: ["filename", "alt", "mimeType"],
+    defaultColumns: ["filename", "alt", "mimeType", "languages"],
+    description: {
+      en: `Maximum file size: ${env.MEDIA_MAX_FILE_BYTES.toLocaleString("en")} bytes.`,
+      fa: `حداکثر اندازهٔ فایل: ${env.MEDIA_MAX_FILE_BYTES.toLocaleString("fa")} بایت.`,
+    },
   },
   access: {
     read: mediaRead,
@@ -24,7 +36,12 @@ export const Media: CollectionConfig = {
     readVersions: () => false,
     unlock: mediaUnlock,
   },
-  hooks: { beforeOperation: [setMediaPrefix, forcePublishedForTokens] },
+  hooks: {
+    beforeOperation: [setMediaPrefix, forcePublishedForTokens],
+    beforeChange: [planLocalMediaWrite],
+    afterChange: [publishLocalMedia],
+    afterDelete: [retireLocalMedia],
+  },
   upload: {
     focalPoint: true,
     adminThumbnail: "thumb",
@@ -49,24 +66,12 @@ export const Media: CollectionConfig = {
     ],
   },
   fields: [
-    {
-      name: "alt",
-      type: "text",
-      localized: true,
-      admin: { description: "Required for images." },
-      validate: (
-        value: string | null | undefined,
-        { siblingData }: { siblingData?: unknown },
-      ) => {
-        const mime = (siblingData as { mimeType?: string } | undefined)
-          ?.mimeType;
-        if (mime?.startsWith("image/") && !value) {
-          return "Alt text is required for images.";
-        }
-        return true;
-      },
-    },
-    { name: "caption", type: "text", localized: true },
+    { name: "decorative", type: "checkbox", defaultValue: false },
+    { name: "alt", type: "text", localized: true, maxLength: 500 },
+    { name: "caption", type: "text", localized: true, maxLength: 1000 },
     { name: "credit", type: "text", localized: true },
+    media("poster", "image"),
+    body("transcript", 100_000),
+    ...publicationFields,
   ],
 };

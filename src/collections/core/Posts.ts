@@ -1,5 +1,13 @@
 import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
+import {
+  address,
+  media,
+  publishRequired,
+  rows,
+  text,
+} from "@/fields/contentModel";
+import { publicationFields } from "@/fields/publication";
 import { publishedAtField } from "@/fields/publishedAt";
 import { ARTICLE, articleEditor } from "@/fields/richText";
 import { seoField } from "@/fields/seo";
@@ -23,10 +31,14 @@ export const Posts: CollectionConfig = {
   labels: { singular: "Post", plural: "Posts" },
   admin: {
     useAsTitle: "title",
-    defaultColumns: ["title", "slug", "_status", "publishedAt"],
+    defaultColumns: ["title", "slug", "languages", "_status", "publishedAt"],
     preview: buildAdminPreview("posts"),
   },
-  access: makeContentAccess({ drafts: true }),
+  access: makeContentAccess({
+    drafts: true,
+    remove: ["super-admin", "site-admin", "site-editor"],
+  }),
+  trash: true,
   versions: { drafts: true, maxPerDoc: VERSIONS_PER_DOC },
   hooks: {
     beforeOperation: [forcePublishedForTokens, trackBulkEdit, slugs.note],
@@ -38,11 +50,24 @@ export const Posts: CollectionConfig = {
     afterError: [uniqueIndexError],
   },
   fields: [
-    { name: "title", type: "text", localized: true, required: true },
+    {
+      name: "title",
+      type: "text",
+      localized: true,
+      required: true,
+      maxLength: 200,
+    },
+    {
+      name: "category",
+      type: "relationship",
+      relationTo: "categories",
+      custom: { ...publishRequired, categoryKind: "post" },
+    },
+    rows("resources", 20, [text("label", 120, true), address()]),
     slugField({ collection: "posts" }),
     slugKeyField,
     { name: "excerpt", type: "textarea", localized: true },
-    { name: "featuredImage", type: "upload", relationTo: "media" },
+    media("featuredImage", "image"),
     {
       name: "content",
       type: "richText",
@@ -52,5 +77,6 @@ export const Posts: CollectionConfig = {
     },
     seoField,
     publishedAtField,
+    ...publicationFields,
   ],
 };

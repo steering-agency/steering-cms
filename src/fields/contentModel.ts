@@ -104,7 +104,8 @@ export const address = (name = "url", required = true): TextField => ({
   name,
   type: "text",
   custom: { publishRequired: required },
-  validate: (value) => value == null || value === "" || validateLink(value),
+  validate: (value) =>
+    (!required && (value == null || value === "")) || validateLink(value),
   hooks: { beforeValidate: [({ value }) => trimSpaces(value)] },
 });
 

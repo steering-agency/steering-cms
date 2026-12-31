@@ -1,5 +1,11 @@
 import type { CollectionConfig } from "payload";
 import { makeContentAccess } from "@/access/content";
+import {
+  contentRegistry,
+  templateNames,
+} from "@/collections/extensions/content";
+import { choice } from "@/fields/contentModel";
+import { publicationFields } from "@/fields/publication";
 import { publishedAtField } from "@/fields/publishedAt";
 import { ARTICLE, articleEditor } from "@/fields/richText";
 import { seoField } from "@/fields/seo";
@@ -23,10 +29,14 @@ export const Pages: CollectionConfig = {
   labels: { singular: "Page", plural: "Pages" },
   admin: {
     useAsTitle: "title",
-    defaultColumns: ["title", "slug", "_status", "updatedAt"],
+    defaultColumns: ["title", "template", "languages", "_status", "updatedAt"],
     preview: buildAdminPreview("pages"),
   },
-  access: makeContentAccess({ drafts: true }),
+  access: makeContentAccess({
+    drafts: true,
+    remove: ["super-admin", "site-admin", "site-editor"],
+  }),
+  trash: true,
   versions: { drafts: true, maxPerDoc: VERSIONS_PER_DOC },
   hooks: {
     beforeOperation: [forcePublishedForTokens, trackBulkEdit, slugs.note],
@@ -38,7 +48,26 @@ export const Pages: CollectionConfig = {
     afterError: [uniqueIndexError],
   },
   fields: [
-    { name: "title", type: "text", localized: true, required: true },
+    {
+      name: "title",
+      type: "text",
+      localized: true,
+      required: true,
+      maxLength: 200,
+    },
+    {
+      ...choice("template", templateNames, { defaultValue: "standard" }),
+      admin: { position: "sidebar", condition: (data) => !data?.id },
+    },
+    {
+      name: "blocks",
+      type: "blocks",
+      blocks: contentRegistry.blocks,
+      admin: {
+        condition: (data) =>
+          data?.template !== "standard" && data?.template !== "contact",
+      },
+    },
     slugField({ collection: "pages" }),
     slugKeyField,
     {
@@ -47,8 +76,12 @@ export const Pages: CollectionConfig = {
       localized: true,
       editor: articleEditor,
       custom: ARTICLE,
+      admin: {
+        condition: (data) => !data?.template || data.template === "standard",
+      },
     },
     seoField,
     publishedAtField,
+    ...publicationFields,
   ],
 };

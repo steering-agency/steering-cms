@@ -1,4 +1,4 @@
-import type { Block, CollectionSlug, Field } from "payload";
+import type { Block, Field } from "payload";
 import {
   body,
   choice,
@@ -113,7 +113,7 @@ export const featureGroups = block("featureGroups", "Feature groups", [
       {
         name: "category",
         type: "relationship",
-        relationTo: "categories" as CollectionSlug,
+        relationTo: "categories",
       },
       text("buttonLabel", 80),
     ],

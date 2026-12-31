@@ -287,7 +287,10 @@ const shareSlug =
  * Per-site unique, Latin ASCII slug, the same in every language. Filled from
  * the default language's title when empty.
  */
-export function slugField(options: { collection: SlugCollection }): Field {
+export function slugField(options: {
+  collection: SlugCollection;
+  titleField?: string;
+}): Field {
   return {
     name: "slug",
     type: "text",
@@ -311,7 +314,9 @@ export function slugField(options: { collection: SlugCollection }): Field {
           if (typeof value === "string" && value.trim() !== "") {
             return value.trim();
           }
-          const title = (siblingData as { title?: unknown } | undefined)?.title;
+          const title = (siblingData as Record<string, unknown> | undefined)?.[
+            options.titleField ?? "title"
+          ];
           if ((req.locale as string) === "all") {
             if (value !== undefined && value !== null) return value;
             const byLocale = title as PerLocale | undefined;

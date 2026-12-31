@@ -3,12 +3,10 @@
  * enforces it, because the API accepts any JSON.
  */
 import { LINK_RULE, trimSpaces, validateLink } from "@/lib/linkPolicy";
-import { SITE_CONTENT } from "@/lib/siteOwned";
+import { LINK_TARGETS } from "@/fields/contentLink";
 
 /** Collections a link inside rich text may point at. */
-export const LINKABLE_COLLECTIONS = SITE_CONTENT.filter(
-  (slug) => slug === "pages" || slug === "posts" || slug === "projects",
-);
+export const LINKABLE_COLLECTIONS = LINK_TARGETS;
 
 const LINK_TYPES = new Set(["link", "autolink"]);
 

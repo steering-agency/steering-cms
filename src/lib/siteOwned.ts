@@ -4,6 +4,7 @@ export const SITE_CONTENT = [
   "posts",
   "projects",
   "media",
+  "categories",
   "redirects",
   "site-settings",
   "navigation",

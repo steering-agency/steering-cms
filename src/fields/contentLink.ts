@@ -1,6 +1,6 @@
-import type { CollectionSlug, Field, GroupField } from "payload";
+import type { Field, GroupField } from "payload";
 import { trimSpaces, validateLink } from "@/lib/linkPolicy";
-import { address, choice, text } from "./contentModel";
+import { choice, text } from "./contentModel";
 
 export const LINK_TARGETS = [
   "pages",
@@ -24,18 +24,33 @@ const targetIs =
   (type: string) => (_data: unknown, sibling: { type?: string }) =>
     sibling?.type === type;
 
-export const contentLinkFields: Field[] = [
+export const contentLinkFields = (inPage = false): Field[] => [
   text("label", 80, true),
   choice("type", LINK_TYPES, { defaultValue: "internal" }),
   {
     name: "reference",
     type: "relationship",
-    relationTo: [...LINK_TARGETS] as CollectionSlug[],
+    relationTo: [...LINK_TARGETS],
     admin: { condition: targetIs("internal") },
   },
   {
-    ...address("url", false),
+    name: "url",
+    type: "text",
     admin: { condition: targetIs("external") },
+    validate: (value: string | null | undefined) =>
+      value == null || value === "" || validateLink(value, { inPage }),
+    hooks: {
+      beforeValidate: [
+        ({ value, siblingData }) => {
+          const link = trimSpaces(value);
+          return siblingData?.type === "external" ||
+            !link ||
+            validateLink(link, { inPage }) === true
+            ? link
+            : null;
+        },
+      ],
+    },
   },
   {
     name: "path",
@@ -46,7 +61,16 @@ export const contentLinkFields: Field[] = [
       value === "" ||
       sitePath(value) ||
       "Use a site path starting with a single /.",
-    hooks: { beforeValidate: [({ value }) => trimSpaces(value)] },
+    hooks: {
+      beforeValidate: [
+        ({ value, siblingData }) => {
+          const link = trimSpaces(value);
+          return siblingData?.type === "path" || !link || sitePath(link)
+            ? link
+            : null;
+        },
+      ],
+    },
   },
   { name: "newTab", type: "checkbox", defaultValue: false },
 ];
@@ -54,7 +78,7 @@ export const contentLinkFields: Field[] = [
 export const button = (): GroupField => ({
   name: "button",
   type: "group",
-  fields: contentLinkFields.map((field) =>
+  fields: contentLinkFields().map((field) =>
     "name" in field && field.name === "type" && field.type === "select"
       ? { ...field, defaultValue: undefined }
       : field,

@@ -22,7 +22,12 @@ export function keepPublishedVersion(
         const { parent, updatedAt } = where as Where;
         // Only pruning names a cut-off time. Deleting a document removes all of
         // its versions.
-        if (!collection || !parent || !updatedAt) {
+        if (
+          !collection ||
+          !db.payload.collections[collection]?.config.versions?.drafts ||
+          !parent ||
+          !updatedAt
+        ) {
           return remove.call(db, incoming);
         }
         const published = await db.findVersions({
