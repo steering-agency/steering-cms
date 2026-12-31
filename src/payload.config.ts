@@ -1,6 +1,5 @@
 import { postgresAdapter } from "@payloadcms/db-postgres";
 import { multiTenantPlugin } from "@payloadcms/plugin-multi-tenant";
-import { s3Storage } from "@payloadcms/storage-s3";
 import { en } from "@payloadcms/translations/languages/en";
 import { fa } from "@payloadcms/translations/languages/fa";
 import path from "path";
@@ -11,6 +10,7 @@ import sharp from "sharp";
 import { LOCKS_SLUG, lockedDocumentsAccess } from "./access/lockedDocuments";
 import { isSuperAdmin, superAdminOnly, type AccessUser } from "./access/roles";
 import { ApiTokens } from "./collections/core/ApiTokens";
+import { Categories } from "./collections/core/Categories";
 import { Media } from "./collections/core/Media";
 import { Pages } from "./collections/core/Pages";
 import { Posts } from "./collections/core/Posts";
@@ -18,6 +18,7 @@ import { Redirects } from "./collections/core/Redirects";
 import { Sites } from "./collections/core/Sites";
 import { Users } from "./collections/core/Users";
 import { buildExtensionCollections } from "./collections/extensions";
+import { registerContentWorkflows } from "./content/register";
 import { applyDefaultRequestLanguage } from "./endpoints/defaultRequestLanguage";
 import { applySafeRestore } from "./endpoints/restoreAsDraft";
 import { healthz } from "./endpoints/healthz";
@@ -26,6 +27,7 @@ import { readyz } from "./endpoints/readyz";
 import { env } from "./env";
 import { applyRichTextChecks, defaultEditor } from "./fields/richText";
 import { ignoreForeignLocks } from "./hooks/ignoreForeignLocks";
+import { transactionalCloudMedia } from "./hooks/cloudMediaWrites";
 import { fixedSite } from "./hooks/keepSite";
 import { noLanguageFallback } from "./hooks/noLanguageFallback";
 import { readOwnLanguageOnly } from "./hooks/readOwnLanguageOnly";
@@ -98,6 +100,7 @@ const config = buildConfig({
     Sites,
     Users,
     ApiTokens,
+    Categories,
     Media,
     Pages,
     Posts,
@@ -148,6 +151,7 @@ const config = buildConfig({
         pages: {},
         posts: {},
         media: {},
+        categories: {},
         redirects: {},
         projects: {},
         "site-settings": { isGlobal: true },
@@ -155,7 +159,7 @@ const config = buildConfig({
         footer: { isGlobal: true },
       },
     }),
-    s3Storage({
+    transactionalCloudMedia({
       enabled: storageEnabled,
       alwaysInsertFields: true,
       bucket: env.MEDIA_STORAGE_BUCKET ?? "unused",
@@ -205,6 +209,7 @@ export default config.then((sanitized) => {
     }
   }
   applySafeRestore(sanitized);
+  registerContentWorkflows(sanitized);
   applyRichTextChecks(sanitized);
   // Last: it wraps the endpoints added above too.
   applyDefaultRequestLanguage(sanitized);

@@ -29,7 +29,15 @@ function localeOf(reqLocale: unknown): string | null {
   return isLocaleCode(reqLocale) ? reqLocale : null;
 }
 
-function slugOf(doc: Record<string, unknown> | undefined): string | null {
+function slugOf(
+  doc: Record<string, unknown> | undefined,
+  locale?: string | null,
+): string | null {
+  if (
+    Array.isArray(doc?.languages) &&
+    (!locale || !doc.languages.includes(locale))
+  )
+    return null;
   const slug = doc?.slug;
   return typeof slug === "string" ? slug : null;
 }
@@ -76,7 +84,7 @@ async function readLive(
   const doc = live.docs[0] as Record<string, unknown> | undefined;
   return {
     status: doc?._status as string | undefined,
-    slug: slugOf(doc),
+    slug: slugOf(doc, localeOf(req.locale)),
   };
 }
 
@@ -115,7 +123,7 @@ export function enqueueRevalidation(
     if (siteId === null) return doc;
 
     const locale = localeOf(req.locale);
-    const slug = slugOf(record);
+    const slug = slugOf(record, locale);
     const before = (req as typeof req & RequestWithLiveState)
       .revalidationLive?.[`${collectionSlug}:${record.id}`];
     const wasLive = before?.status === "published";
@@ -126,7 +134,7 @@ export function enqueueRevalidation(
         ? wasLive
           ? before.slug
           : null
-        : slugOf(previous);
+        : slugOf(previous, locale);
     const previousSlug =
       previousSlugValue && previousSlugValue !== slug
         ? previousSlugValue
@@ -135,7 +143,7 @@ export function enqueueRevalidation(
     let event: RevalidationEvent | null = null;
 
     if (options.drafts) {
-      if (record._status === "published") {
+      if (record._status === "published" && !record.deletedAt) {
         event = "publish";
       } else {
         const { status: liveStatus } = await readLive(
@@ -143,7 +151,7 @@ export function enqueueRevalidation(
           collectionSlug,
           record.id,
         );
-        if (liveStatus === "published") {
+        if (liveStatus === "published" && !record.deletedAt) {
           event = null;
         } else if (previous?._status === "published" || wasLive) {
           event = "unpublish";
@@ -170,11 +178,15 @@ export function enqueueRevalidation(
   const afterDelete: CollectionAfterDeleteHook = async ({ doc, req }) => {
     const record = doc as Record<string, unknown>;
     const siteId = extractID(record.site);
-    if (siteId === null) return doc;
+    if (
+      siteId === null ||
+      (options.drafts && (record._status !== "published" || record.deletedAt))
+    )
+      return doc;
     await queueJob(req, {
       siteId: String(siteId),
       collection: collectionSlug,
-      slug: slugOf(record),
+      slug: slugOf(record, localeOf(req.locale)),
       locale: localeOf(req.locale),
       event: "delete",
       eventId: crypto.randomUUID(),
