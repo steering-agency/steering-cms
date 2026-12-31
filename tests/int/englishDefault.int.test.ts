@@ -4,7 +4,13 @@
  */
 import { handleEndpoints, type Payload, type SanitizedConfig } from "payload";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createSite, createUser, send, contentData } from "./fixtures";
+import {
+  createSite,
+  createUser,
+  send,
+  contentData,
+  publishedFields,
+} from "./fixtures";
 import { API } from "./helpers";
 
 // Before any import: the configuration reads it once, when it is first loaded.
@@ -24,7 +30,7 @@ describe("English as the default language", () => {
     const { getPayload } = await import("payload");
     config = await (await import("@payload-config")).default;
     payload = await getPayload({ config });
-    site = await createSite(payload, "english");
+    site = await createSite(payload, "english", "en");
     token = (await createUser(payload, "english", "super-admin")).token;
   });
 
@@ -63,6 +69,7 @@ describe("English as the default language", () => {
   it("makes the slug from the English title and keeps Persian empty", async () => {
     const created = await local("POST", "/api/posts", {
       ...contentData(`English Title ${stamp}`, site),
+      ...(await publishedFields(payload, "posts", site)),
       excerpt: "english only",
       _status: "published",
     });
@@ -100,6 +107,7 @@ describe("English as the default language", () => {
       ...contentData(`Shared ${stamp}`, site),
       _status: "published",
     });
+    expect(created.status, created.json.message).toBe(201);
     const read = await send(
       "GET",
       `/api/pages/${created.json.doc!.id}?locale=en`,

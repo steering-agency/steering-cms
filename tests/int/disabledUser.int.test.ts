@@ -141,7 +141,7 @@ describe("disabled users", () => {
         name: "Disabled",
         slug: `disabled-${suffix}`,
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
       },
       overrideAccess: true,
     });
@@ -149,6 +149,7 @@ describe("disabled users", () => {
     pageId = (
       await payload.create({
         collection: "pages",
+        locale: "en",
         data: {
           title: "Disabled page",
           slug: `disabled-page-${suffix}`,

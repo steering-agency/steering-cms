@@ -28,7 +28,8 @@ describe("site deletion", () => {
     posts: (site) =>
       payload.create({
         collection: "posts",
-        data: { title: "Post", slug: "post", site, _status: "published" },
+        draft: true,
+        data: { title: "Post", slug: "post", site, _status: "draft" },
       }),
     projects: (site) =>
       payload.create({
@@ -36,9 +37,21 @@ describe("site deletion", () => {
         data: { title: "P", slug: "p", summary: "s", site },
         draft: true,
       }),
+    categories: (site) =>
+      payload.create({
+        collection: "categories",
+        locale: "en",
+        data: {
+          name: "Post category",
+          slug: "post-category",
+          kind: "post",
+          site,
+        },
+      }),
     media: (site) =>
       payload.create({
         collection: "media",
+        locale: "en",
         data: { alt: "pixel", site },
         file: {
           data: png,
@@ -81,7 +94,7 @@ describe("site deletion", () => {
 
   for (const collection of SITE_OWNED) {
     it(`is refused while the site has ${collection}`, async () => {
-      const site = await createSite(payload, `has-${collection}`);
+      const site = await createSite(payload, `has-${collection}`, "en");
       const record = await make[collection](site);
 
       const answer = await send("DELETE", `/api/sites/${site}`, { token });

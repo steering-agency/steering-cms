@@ -1,6 +1,7 @@
 /** Sites, people and reading what is stored, shared by the editorial tests. */
 import { sql } from "@payloadcms/db-postgres";
 import type { Payload } from "payload";
+import { randomUUID } from "node:crypto";
 import { login, rest } from "./helpers";
 
 export const password = "int-test-password-1";
@@ -23,7 +24,44 @@ export const contentData = (title: string, site: number, extra = {}) => ({
   ...extra,
 });
 
-export async function createSite(payload: Payload, name: string) {
+export async function publishedFields(
+  payload: Payload,
+  collection: Versioned,
+  site: number,
+) {
+  if (collection === "pages") return {};
+  const kind = collection === "posts" ? "post" : "project";
+  const slug = `category-${randomUUID()}`;
+  const category = await payload.create({
+    collection: "categories",
+    locale: "en",
+    data: { name: slug, slug, site, kind },
+  });
+  if (collection === "posts") return { category: category.id };
+  const cover = await payload.create({
+    collection: "media",
+    locale: "en",
+    data: { alt: "Cover image", site },
+    file: {
+      data: png,
+      name: `${slug}.png`,
+      mimetype: "image/png",
+      size: png.length,
+    },
+  });
+  return {
+    category: category.id,
+    client: "Example studio",
+    cover: cover.id,
+    displayDate: "2025-01-01T00:00:00.000Z",
+  };
+}
+
+export async function createSite(
+  payload: Payload,
+  name: string,
+  defaultLocale: "en" | "fa" = "fa",
+) {
   const unique = `${name}-${Date.now()}`;
   const site = await payload.create({
     collection: "sites",
@@ -31,7 +69,7 @@ export async function createSite(payload: Payload, name: string) {
       name: unique,
       slug: unique,
       locales: ["fa", "en"],
-      defaultLocale: "fa",
+      defaultLocale,
     },
   });
   return site.id;

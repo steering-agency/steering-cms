@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Payload } from "payload";
+import { defaultLocaleOf } from "@/lib/locales";
 import { getTestPayload, login, rest } from "./helpers";
 
 const password = "int-test-password-1";
@@ -15,17 +16,19 @@ describe("previousSlug on publish", () => {
   let payload: Payload;
   let token: string;
   let siteId: number;
+  let slugLocale: "fa" | "en";
   const suffix = Date.now();
 
   beforeAll(async () => {
     payload = await getTestPayload();
+    slugLocale = defaultLocaleOf(payload.config);
     const site = await payload.create({
       collection: "sites",
       data: {
         name: "Slug",
         slug: `slug-${suffix}`,
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
       },
       overrideAccess: true,
     });
@@ -52,7 +55,7 @@ describe("previousSlug on publish", () => {
   };
 
   const createPublished = (slug: string) =>
-    save("/api/pages?locale=fa", "POST", {
+    save("/api/pages?locale=en", "POST", {
       title: slug,
       slug,
       site: siteId,
@@ -72,10 +75,19 @@ describe("previousSlug on publish", () => {
 
   it("sends it when the slug changes while publishing", async () => {
     const id = await createPublished(`direct-old-${suffix}`);
-    await save(`/api/pages/${id}?locale=fa`, "PATCH", {
-      slug: `direct-new-${suffix}`,
-      _status: "published",
-    });
+    if (slugLocale === "en") {
+      await save(`/api/pages/${id}?locale=en`, "PATCH", {
+        slug: `direct-new-${suffix}`,
+        _status: "published",
+      });
+    } else {
+      await save(`/api/pages/${id}?locale=${slugLocale}&draft=true`, "PATCH", {
+        slug: `direct-new-${suffix}`,
+      });
+      await save(`/api/pages/${id}?locale=en`, "PATCH", {
+        _status: "published",
+      });
+    }
     expect(await lastJob()).toMatchObject({
       event: "publish",
       slug: `direct-new-${suffix}`,
@@ -86,9 +98,11 @@ describe("previousSlug on publish", () => {
   it("sends the published slug after draft saves", async () => {
     const id = await createPublished(`draft-old-${suffix}`);
     for (const slug of [`draft-mid-${suffix}`, `draft-new-${suffix}`]) {
-      await save(`/api/pages/${id}?locale=fa&draft=true`, "PATCH", { slug });
+      await save(`/api/pages/${id}?locale=${slugLocale}&draft=true`, "PATCH", {
+        slug,
+      });
     }
-    await save(`/api/pages/${id}?locale=fa`, "PATCH", {
+    await save(`/api/pages/${id}?locale=en`, "PATCH", {
       _status: "published",
     });
     expect(await lastJob()).toMatchObject({
@@ -101,18 +115,20 @@ describe("previousSlug on publish", () => {
   it("omits it when the published slug is unchanged", async () => {
     const slug = `same-${suffix}`;
     const id = await createPublished(slug);
-    await save(`/api/pages/${id}?locale=fa`, "PATCH", {
+    await save(`/api/pages/${id}?locale=en`, "PATCH", {
       title: "Renamed",
       _status: "published",
     });
     expect((await lastJob()).previousSlug ?? null).toBeNull();
 
     // A draft rename that is reverted was never public.
-    await save(`/api/pages/${id}?locale=fa&draft=true`, "PATCH", {
+    await save(`/api/pages/${id}?locale=${slugLocale}&draft=true`, "PATCH", {
       slug: `never-public-${suffix}`,
     });
-    await save(`/api/pages/${id}?locale=fa`, "PATCH", {
+    await save(`/api/pages/${id}?locale=${slugLocale}&draft=true`, "PATCH", {
       slug,
+    });
+    await save(`/api/pages/${id}?locale=en`, "PATCH", {
       _status: "published",
     });
     const job = await lastJob();

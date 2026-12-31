@@ -1,11 +1,13 @@
 /** One Latin slug per document, the same in every language, never empty. */
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Payload } from "payload";
+import { defaultLocaleOf } from "@/lib/locales";
 import {
   VERSIONED,
   contentData,
   createSite,
   createUser,
+  publishedFields,
   send,
   type Versioned,
 } from "./fixtures";
@@ -17,25 +19,42 @@ describe("slugs", () => {
   let payload: Payload;
   let site: number;
   let token: string;
+  let primary: "fa" | "en";
+  let other: "fa" | "en";
   let counter = 0;
   const stamp = Date.now();
   const unique = () => `s${(counter += 1)}-${stamp}`;
   const NEEDED = /no Latin letters/;
+  const extraByCollection = new Map<
+    Versioned,
+    Awaited<ReturnType<typeof publishedFields>>
+  >();
 
   beforeAll(async () => {
     payload = await getTestPayload();
-    site = await createSite(payload, "slugs");
+    primary = defaultLocaleOf(payload.config);
+    other = primary === "fa" ? "en" : "fa";
+    site = await createSite(payload, "slugs", "en");
     token = (await createUser(payload, "slugs", "super-admin")).token;
+    for (const collection of VERSIONED) {
+      extraByCollection.set(
+        collection,
+        await publishedFields(payload, collection, site),
+      );
+    }
   });
 
-  const create = (collection: Versioned, data: object, query = "locale=fa") =>
+  const fields = (collection: Versioned) =>
+    extraByCollection.get(collection) ?? {};
+
+  const create = (collection: Versioned, data: object, query = "locale=en") =>
     send("POST", `/api/${collection}?${query}`, { token }, data);
 
   const patch = (
     collection: Versioned,
     id: number,
     data: object,
-    query = "locale=fa",
+    query = `locale=${primary}`,
   ) => send("PATCH", `/api/${collection}/${id}?${query}`, { token }, data);
 
   /** The stored slugs, live or in the latest version. */
@@ -51,7 +70,11 @@ describe("slugs", () => {
     ).slug;
 
   const made = async (collection: Versioned, data: object, query?: string) => {
-    const answer = await create(collection, data, query);
+    const answer = await create(
+      collection,
+      { ...fields(collection), ...data },
+      query,
+    );
     expect(answer.status, `${answer.message} ${JSON.stringify(data)}`).toBe(
       201,
     );
@@ -83,9 +106,10 @@ describe("slugs", () => {
           const answer = await create(
             collection,
             contentData(title, site, {
+              ...fields(collection),
               _status: draft ? "draft" : "published",
             }),
-            `locale=fa&draft=${draft}`,
+            `locale=en&draft=${draft}`,
           );
           expect(answer.status, `${title} draft=${draft}`).toBe(400);
           expect(answer.errors.map((e) => e.path)).toContain("slug");
@@ -96,6 +120,7 @@ describe("slugs", () => {
         await expect(
           payload.create({
             collection,
+            locale: "en",
             data: contentData(title, site) as never,
             draft: true,
           }),
@@ -109,15 +134,27 @@ describe("slugs", () => {
     const value = unique();
     const id = await made(
       "pages",
-      contentData(value, site, { _status: "published" }),
+      {
+        title: { fa: value, en: value },
+        slug: { fa: value, en: value },
+        site,
+        _status: "published",
+      },
+      "locale=all",
     );
     expect(await slugs("pages", id)).toEqual({ fa: value, en: value });
 
     for (const [query, data] of [
-      ["locale=en&draft=true", { title: "Draft title", slug: "own-slug" }],
-      ["locale=en", { title: "Other", slug: "own", _status: "published" }],
-      ["locale=en", { title: "Other", slug: "", _status: "published" }],
-      ["locale=en", { title: "Other", _status: "published" }],
+      [
+        `locale=${other}&draft=true`,
+        { title: "Draft title", slug: "own-slug" },
+      ],
+      [
+        `locale=${other}`,
+        { title: "Other", slug: "own", _status: "published" },
+      ],
+      [`locale=${other}`, { title: "Other", slug: "", _status: "published" }],
+      [`locale=${other}`, { title: "Other", _status: "published" }],
     ] as const) {
       const answer = await patch("pages", id, data, query);
       expect(answer.status, answer.message).toBe(200);
@@ -127,7 +164,7 @@ describe("slugs", () => {
     await payload.update({
       collection: "pages",
       id,
-      locale: "en",
+      locale: other,
       data: { slug: "local-api", _status: "published" },
     });
     expect(await slugs("pages", id, false)).toEqual({ fa: value, en: value });
@@ -137,17 +174,25 @@ describe("slugs", () => {
     const value = unique();
     const id = await made(
       "posts",
-      contentData(value, site, { _status: "published" }),
+      {
+        title: { fa: value, en: value },
+        slug: { fa: value, en: value },
+        site,
+        _status: "published",
+      },
+      "locale=all",
     );
     const next = `${value}-next`;
     expect(
-      (await patch("posts", id, { slug: next }, "locale=fa&draft=true")).status,
+      (await patch("posts", id, { slug: next }, `locale=${primary}&draft=true`))
+        .status,
     ).toBe(200);
     expect(await slugs("posts", id)).toEqual({ fa: next, en: next });
     expect(await slugs("posts", id, false)).toEqual({ fa: value, en: value });
-    expect((await patch("posts", id, { _status: "published" })).status).toBe(
-      200,
-    );
+    expect(
+      (await patch("posts", id, { _status: "published" }, `locale=${primary}`))
+        .status,
+    ).toBe(200);
     expect(await slugs("posts", id, false)).toEqual({ fa: next, en: next });
   });
 
@@ -155,10 +200,23 @@ describe("slugs", () => {
     const value = unique();
     const id = await made(
       "pages",
-      contentData("عنوان", site, { slug: value, _status: "published" }),
+      {
+        title: { fa: "عنوان", en: "عنوان" },
+        slug: { fa: value, en: value },
+        site,
+        _status: "published",
+      },
+      "locale=all",
     );
-    for (const query of ["locale=fa", "locale=fa&draft=true"]) {
-      const answer = await patch("pages", id, { slug: "" }, query);
+    for (const query of [`locale=${primary}`, `locale=${primary}&draft=true`]) {
+      const answer = await patch(
+        "pages",
+        id,
+        query.includes("draft=true")
+          ? { slug: "" }
+          : { slug: "", _status: "published" },
+        query,
+      );
       expect(answer.status, query).toBe(400);
     }
     expect(await slugs("pages", id)).toEqual({ fa: value, en: value });
@@ -168,8 +226,10 @@ describe("slugs", () => {
     const value = unique();
     const id = await made(
       "pages",
-      contentData(value, site, { _status: "published" }),
-      "locale=en",
+      contentData(value, site, {
+        _status: other === "en" ? "published" : "draft",
+      }),
+      other === "en" ? `locale=${other}` : `locale=${other}&draft=true`,
     );
     expect(await slugs("pages", id)).toEqual({ fa: value, en: value });
   });
@@ -183,7 +243,7 @@ describe("slugs", () => {
             slug,
             _status: draft ? "draft" : "published",
           }),
-          `locale=fa&draft=${draft}`,
+          `locale=en&draft=${draft}`,
         );
         expect(answer.status, `${slug} draft=${draft}`).toBe(400);
         expect(answer.errors.map((e) => e.path)).toContain("slug");
@@ -194,7 +254,7 @@ describe("slugs", () => {
   it("cuts a slug made from a long title to 100 characters", async () => {
     const id = await made(
       "pages",
-      contentData(`${unique()} ${"word ".repeat(40)}`, site, {
+      contentData(`${unique()} ${"word ".repeat(30)}`, site, {
         _status: "published",
       }),
     );
@@ -244,8 +304,8 @@ describe("slugs", () => {
     );
     expect(answer.status, answer.message).toBe(200);
     expect(await slugs("pages", id, false)).toEqual({
-      fa: `${value}-fa`,
-      en: `${value}-fa`,
+      fa: `${value}-${primary}`,
+      en: `${value}-${primary}`,
     });
   });
 });

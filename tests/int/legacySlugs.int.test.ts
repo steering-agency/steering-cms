@@ -8,6 +8,7 @@
 import { sql } from "@payloadcms/db-postgres";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Payload } from "payload";
+import { defaultLocaleOf } from "@/lib/locales";
 import { preflight } from "@/ops/preflight";
 import {
   VERSIONED,
@@ -15,6 +16,7 @@ import {
   createSite,
   createUser,
   liveRows,
+  publishedFields,
   query,
   send,
   versionsOf,
@@ -30,42 +32,58 @@ describe("slugs saved before languages shared one", () => {
   let payload: Payload;
   let site: number;
   let token: string;
+  let slugLocale: "fa" | "en";
   let counter = 0;
   const stamp = Date.now();
   const unique = () => `l${(counter += 1)}-${stamp}`;
   const overLong = () => `${unique()}-${"a".repeat(110)}`;
+  const extraByCollection = new Map<
+    Versioned,
+    Awaited<ReturnType<typeof publishedFields>>
+  >();
 
   beforeAll(async () => {
     payload = await getTestPayload();
-    site = await createSite(payload, "legacy-slugs");
+    slugLocale = defaultLocaleOf(payload.config);
+    site = await createSite(payload, "legacy-slugs", "en");
     token = (await createUser(payload, "legacy-slugs", "super-admin")).token;
+    for (const collection of VERSIONED) {
+      extraByCollection.set(
+        collection,
+        await publishedFields(payload, collection, site),
+      );
+    }
   });
 
   const patch = (
     collection: Versioned,
     id: number,
     data: object,
-    search = "locale=fa",
+    search = `locale=${slugLocale}`,
   ) => send("PATCH", `/api/${collection}/${id}?${search}`, { token }, data);
 
-  /** A page, post or project published in both languages. */
+  /** A page, post or project published in English with Persian text saved. */
   const made = async (collection: Versioned) => {
     const value = unique();
     const created = await send(
       "POST",
-      `/api/${collection}?locale=fa`,
+      `/api/${collection}?locale=en`,
       { token },
-      contentData(value, site, { slug: value, _status: "published" }),
+      contentData(value, site, {
+        ...(extraByCollection.get(collection) ?? {}),
+        slug: value,
+        _status: "published",
+      }),
     );
     expect(created.status, created.message).toBe(201);
     const id = created.doc!.id;
-    const english = await patch(
+    const persian = await patch(
       collection,
       id,
-      { title: "English", summary: "s", _status: "published" },
-      "locale=en",
+      { title: "فارسی", summary: "s", _status: "published" },
+      "locale=fa",
     );
-    expect(english.status, english.message).toBe(200);
+    expect(persian.status, persian.message).toBe(200);
     return id;
   };
 
@@ -152,7 +170,8 @@ describe("slugs saved before languages shared one", () => {
         await payload.update({
           collection,
           id,
-          data: { title: "local" } as never,
+          locale: "en",
+          data: { title: "local", _status: "published" } as never,
         });
         const bulk = await send(
           "PATCH",
@@ -172,12 +191,19 @@ describe("slugs saved before languages shared one", () => {
         const before = await liveRows(payload, collection, id);
         const versions = (await versionsOf(payload, collection, id)).length;
         for (const [search, slug] of [
-          ["locale=fa", unique()],
-          ["locale=fa", slugs.en],
-          ["locale=fa&draft=true", unique()],
+          [`locale=${slugLocale}`, unique()],
+          [`locale=${slugLocale}`, slugs[slugLocale === "fa" ? "en" : "fa"]],
+          [`locale=${slugLocale}&draft=true`, unique()],
           ["locale=all", { fa: unique(), en: unique() }],
         ] as const) {
-          const answer = await patch(collection, id, { slug }, search);
+          const answer = await patch(
+            collection,
+            id,
+            search.includes("draft=true")
+              ? { slug }
+              : { slug, _status: "published" },
+            search,
+          );
           expect(answer.status, `${search} ${answer.message}`).toBe(400);
           const messages = answer.errors.map((e) => e.message).join();
           expect(messages).toMatch(OWN);
@@ -243,7 +269,10 @@ describe("slugs saved before languages shared one", () => {
         live: both,
         latest: both,
       });
-      const worse = await patch("pages", id, { slug: overLong() });
+      const worse = await patch("pages", id, {
+        slug: overLong(),
+        _status: "published",
+      });
       expect(worse.status, worse.message).toBe(400);
       expect(worse.errors.map((e) => e.path)).toContain("slug");
       const next = unique();
@@ -260,7 +289,7 @@ describe("slugs saved before languages shared one", () => {
     const value = unique();
     const created = await send(
       "POST",
-      "/api/pages?locale=fa&draft=true",
+      "/api/pages?locale=en&draft=true",
       { token },
       contentData(value, site, { slug: value, _status: "draft" }),
     );
@@ -273,13 +302,18 @@ describe("slugs saved before languages shared one", () => {
       "pages",
       id,
       { title: "t" },
-      "locale=fa&draft=true",
+      "locale=en&draft=true",
     );
     expect(saved.status, saved.message).toBe(200);
-    const published = await patch("pages", id, {
-      title: "t",
-      _status: "published",
-    });
+    const published = await patch(
+      "pages",
+      id,
+      {
+        title: "t",
+        _status: "published",
+      },
+      "locale=en",
+    );
     expect(published.status, published.message).toBe(400);
     expect(published.errors.map((e) => e.path)).toContain("slug");
   });

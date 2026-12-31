@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Payload } from "payload";
 import { forcePublishedForTokens } from "@/hooks/forcePublishedForTokens";
+import { png, publishedFields } from "./fixtures";
 import { getTestPayload, login, rest } from "./helpers";
 
 const password = "int-test-password-1";
@@ -49,7 +50,7 @@ describe("API token query caps", () => {
           name: "Caps",
           slug: `caps-${suffix}`,
           locales: ["fa", "en"],
-          defaultLocale: "fa",
+          defaultLocale: "en",
         },
         overrideAccess: true,
       })
@@ -59,6 +60,7 @@ describe("API token query caps", () => {
         (
           await payload.create({
             collection: "pages",
+            locale: "en",
             data: {
               title: `Caps ${i}`,
               slug: `caps-${i}-${suffix}`,
@@ -70,13 +72,14 @@ describe("API token query caps", () => {
         ).id,
       );
     }
-    // More related documents than the default page size of 10.
     navigation = (
       await payload.create({
         collection: "navigation",
+        locale: "en",
         data: {
           site,
-          items: pages.slice(0, 15).map((value, i) => ({
+          _status: "published",
+          items: pages.slice(0, 8).map((value, i) => ({
             label: `Item ${i}`,
             type: "internal" as const,
             reference: { relationTo: "pages" as const, value },
@@ -163,7 +166,7 @@ describe("API token query caps", () => {
       site: { id: number };
       items: Item[];
     };
-    expect(body.items).toHaveLength(15);
+    expect(body.items).toHaveLength(8);
     for (const item of body.items) {
       // Depth 1 is the page, depth 2 the page's site.
       expect(item.reference.value).toBeTypeOf("object");
@@ -171,6 +174,49 @@ describe("API token query caps", () => {
     }
     const listed = await list("depth=10&limit=0", "/api/navigation");
     expect(listed.limit).toBe(100);
+  });
+
+  it("populates more than ten related records in a single response", async () => {
+    const images = [];
+    for (let i = 0; i < 15; i += 1) {
+      const image = await payload.create({
+        collection: "media",
+        locale: "en",
+        data: { site, alt: `Image ${i}` },
+        file: {
+          name: `caps-${suffix}-${i}.png`,
+          data: png,
+          size: png.length,
+          mimetype: "image/png",
+        },
+      });
+      images.push({ image: image.id });
+    }
+    const project = await payload.create({
+      collection: "projects",
+      locale: "en",
+      data: {
+        ...(await publishedFields(payload, "projects", site)),
+        site,
+        title: "Images",
+        slug: `caps-project-${suffix}`,
+        sections: [{ blockType: "mediaGrid", layout: "grid", images }],
+        _status: "published",
+      },
+    });
+    const response = await rest(
+      `/api/projects/${project.id}?depth=10&locale=en`,
+      { apiKey: key },
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      sections: { images: { image: { id: number; site: { id: number } } }[] }[];
+    };
+    expect(body.sections[0]!.images.map(({ image }) => image.id)).toEqual(
+      images.map(({ image }) => image),
+    );
+    for (const { image } of body.sections[0]!.images)
+      expect(image.site.id).toBe(site);
   });
 
   it("does not affect admin users", async () => {

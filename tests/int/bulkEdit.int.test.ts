@@ -5,6 +5,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Payload } from "payload";
+import { defaultLocaleOf } from "@/lib/locales";
 import { getTestPayload, login, rest } from "./helpers";
 
 const password = "int-test-password-1";
@@ -43,7 +44,7 @@ describe("bulk edits beside a concurrent writer", () => {
           name,
           slug: `${name}-${suffix}`,
           locales: ["fa", "en"],
-          defaultLocale: "fa",
+          defaultLocale: "en",
         },
         overrideAccess: true,
       })
@@ -114,7 +115,7 @@ describe("bulk edits beside a concurrent writer", () => {
       .map((id, index) => `where[id][in][${index}]=${id}`)
       .join("&");
     const response = await rest(
-      `/api/${collection}?locale=fa&depth=0&sort=id&${where}`,
+      `/api/${collection}?locale=${defaultLocaleOf(payload.config)}&depth=0&sort=id&${where}`,
       {
         token,
         method: "PATCH",
@@ -124,13 +125,20 @@ describe("bulk edits beside a concurrent writer", () => {
     );
     const json = (await response.json()) as {
       docs?: { id: number }[];
-      errors?: { id?: number; message: string }[];
+      errors?: {
+        id?: number;
+        message: string;
+        data?: { errors?: { id?: number; message: string }[] };
+      }[];
     };
+    const errors = (json.errors ?? []).flatMap(
+      (error) => error.data?.errors ?? [error],
+    );
     return {
       status: response.status,
       saved: (json.docs ?? []).map((doc) => doc.id),
-      failed: (json.errors ?? []).flatMap((e) => (e.id ? [e.id] : [])),
-      messages: (json.errors ?? []).map((e) => e.message).join(" "),
+      failed: errors.flatMap((e) => (e.id ? [e.id] : [])),
+      messages: errors.map((e) => e.message).join(" "),
     };
   };
 
@@ -295,8 +303,8 @@ describe("bulk edits beside a concurrent writer", () => {
   // Which document the edit handles first decides what it has already written
   // when the conflict appears, so both orders are covered.
   for (const first of ["the other site", "the contested site"]) {
-    it(`saves the free site when a redirect is created meanwhile (${first} first)`, async () => {
-      const { ids, inA, inB } = await oldRedirects(first);
+    it(`rolls back both sites when a redirect is created meanwhile (${first} first)`, async () => {
+      const { ids, inA } = await oldRedirects(first);
       const value = `/${unique("taken")}`;
       const create = await pausedCreate(siteA, value);
       try {
@@ -307,11 +315,11 @@ describe("bulk edits beside a concurrent writer", () => {
 
         expect(created.status).toBe(201);
         await expectAccurate(result, ids, value, fromOf);
-        expect(result.saved).toEqual([inB]);
+        expect(result.saved).toEqual([]);
         expect(result.failed).toEqual([inA]);
         expect(result.messages).toContain("invalid: From");
         expect(await holders(siteA, value)).toEqual([created.id]);
-        expect(await holders(siteB, value)).toEqual([inB]);
+        expect(await holders(siteB, value)).toEqual([]);
       } finally {
         await create.remove();
       }
@@ -358,8 +366,8 @@ describe("bulk edits beside a concurrent writer", () => {
     }
   });
 
-  it("refuses only the contested site when its redirects stay locked", async () => {
-    const { ids, inA, inB } = await oldRedirects("the other site");
+  it("refuses the whole bulk edit when one site's redirects stay locked", async () => {
+    const { ids, inA } = await oldRedirects("the other site");
     const value = `/${unique("held")}`;
     const client = await connect();
     const key = ["cms-slug:redirects", siteA];
@@ -368,7 +376,7 @@ describe("bulk edits beside a concurrent writer", () => {
       const started = Date.now();
       const result = await bulk("redirects", ids, { from: value });
       expect(Date.now() - started).toBeGreaterThanOrEqual(9_000);
-      expect(result.saved).toEqual([inB]);
+      expect(result.saved).toEqual([]);
       expect(result.failed).toEqual([inA]);
       await expectAccurate(result, ids, value, fromOf);
     } finally {
@@ -390,7 +398,7 @@ describe("bulk edits beside a concurrent writer", () => {
     }
   });
 
-  it("still saves the documents of a bulk edit that do not conflict", async () => {
+  it("rolls back the bulk edit when one document conflicts", async () => {
     const value = `/${unique("existing")}`;
     await redirect(siteA, value);
     const ids = [
@@ -399,7 +407,7 @@ describe("bulk edits beside a concurrent writer", () => {
     ];
     const result = await bulk("redirects", ids, { from: value });
     expect(result.status).toBe(400);
-    expect(result.saved).toEqual([ids[1]]);
+    expect(result.saved).toEqual([]);
     expect(result.failed).toEqual([ids[0]]);
     await expectAccurate(result, ids, value, fromOf);
   });
@@ -445,20 +453,26 @@ describe("bulk edits beside a concurrent writer", () => {
 
   // ---- slugs ----
 
-  const page = async (site: number, slug: string) =>
-    (
-      await payload.create({
-        collection: "pages",
-        locale: "fa",
-        data: { title: slug, slug, site, _status: "published" },
-      })
-    ).id;
+  const page = async (site: number, slug: string) => {
+    const created = await payload.create({
+      collection: "pages",
+      locale: "en",
+      data: { title: slug, slug, site, _status: "published" },
+    });
+    await payload.update({
+      collection: "pages",
+      id: created.id,
+      locale: "fa",
+      data: { title: slug, _status: "published" },
+    });
+    return created.id;
+  };
 
   const slugOf = async (id: number) =>
     (
       await column(
-        "SELECT slug FROM pages_localized WHERE _parent_id = $1 AND _locale = 'fa'",
-        [id],
+        "SELECT slug FROM pages_localized WHERE _parent_id = $1 AND _locale = $2",
+        [id, defaultLocaleOf(payload.config)],
       )
     )[0];
 
@@ -466,8 +480,8 @@ describe("bulk edits beside a concurrent writer", () => {
   const takeSlug = async (value: string) => {
     const holder = await page(siteA, unique("holder"));
     const writer = await otherWriter(
-      "UPDATE pages_localized SET slug = $1 WHERE _parent_id = $2 AND _locale = 'fa'",
-      [value, holder],
+      "UPDATE pages_localized SET slug = $1 WHERE _parent_id = $2 AND _locale = $3",
+      [value, holder, defaultLocaleOf(payload.config)],
     );
     return { holder, writer };
   };
@@ -477,10 +491,14 @@ describe("bulk edits beside a concurrent writer", () => {
     const value = unique("index");
     const { writer } = await takeSlug(value);
     try {
-      const pending = refusal("PATCH", `/api/pages/${id}?locale=fa`, {
-        slug: value,
-        _status: "published",
-      });
+      const pending = refusal(
+        "PATCH",
+        `/api/pages/${id}?locale=${defaultLocaleOf(payload.config)}`,
+        {
+          slug: value,
+          _status: "published",
+        },
+      );
       await writer.blocksSomeone();
       await writer.commit();
       const result = await pending;
