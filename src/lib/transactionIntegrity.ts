@@ -8,6 +8,7 @@
 import { sql, type postgresAdapter } from "@payloadcms/db-postgres";
 import {
   APIError,
+  type BaseDatabaseAdapter,
   type CollectionAfterOperationHook,
   type CollectionBeforeOperationHook,
   type CollectionBeforeValidateHook,
@@ -18,6 +19,56 @@ import {
 export const NOT_COMPLETED =
   "The database could not complete this change. Check the documents before trying again.";
 
+type TransactionID = number | string;
+type Outcome = "committed" | "rolledBack" | "unknown";
+type Cleanup = (outcome: Outcome) => Promise<void>;
+
+const pending = new WeakMap<
+  BaseDatabaseAdapter,
+  Map<TransactionID, Cleanup[]>
+>();
+
+/** Storage cleanup belongs to the outermost database transaction. */
+export async function afterTransaction(req: PayloadRequest, cleanup: Cleanup) {
+  const id = await req.transactionID;
+  if (id == null) throw new APIError(NOT_COMPLETED, 409, undefined, true);
+  const db = req.payload.db;
+  let transactions = pending.get(db);
+  if (!transactions) pending.set(db, (transactions = new Map()));
+  let callbacks = transactions.get(id);
+  if (!callbacks) transactions.set(id, (callbacks = []));
+  callbacks.push(cleanup);
+}
+
+async function finish(
+  db: BaseDatabaseAdapter,
+  id: TransactionID,
+  outcome: Outcome,
+) {
+  const transactions = pending.get(db);
+  const callbacks = transactions?.get(id);
+  transactions?.delete(id);
+  if (!callbacks) return;
+  for (const cleanup of callbacks) {
+    try {
+      await cleanup(outcome);
+    } catch (err) {
+      db.payload.logger.error(
+        { err, outcome },
+        "Media transaction cleanup failed.",
+      );
+    }
+  }
+}
+
+function commitFailure(error: unknown): Outcome {
+  const fault = error as { code?: string; cause?: { code?: string } };
+  const code = fault?.cause?.code ?? fault?.code ?? "";
+  // A constraint or transaction error returned by Postgres confirms rollback.
+  // Losing the connection during COMMIT does not tell us which row survived.
+  return /^(22|23|25|40)[0-9A-Z]{3}$/.test(code) ? "rolledBack" : "unknown";
+}
+
 /** Fails a commit that would not store anything, whatever caused it. */
 export function strictCommits(
   adapter: ReturnType<typeof postgresAdapter>,
@@ -27,18 +78,33 @@ export function strictCommits(
     init: (args) => {
       const db = adapter.init(args);
       const commit = db.commitTransaction;
+      const rollback = db.rollbackTransaction;
+      db.rollbackTransaction = async (incoming) => {
+        const id = await incoming;
+        if (id === undefined || !db.sessions[id]) return;
+        try {
+          await rollback.call(db, id);
+        } finally {
+          await finish(db, id, "rolledBack");
+        }
+      };
       db.commitTransaction = async (incoming) => {
         const id = await incoming;
-        const session = id === undefined ? undefined : db.sessions[id]?.db;
-        if (session) {
-          let usable = true;
+        if (id !== undefined && db.sessions[id]) {
           try {
-            await session.execute(sql`SELECT 1`);
+            await db.sessions[id].db.execute(sql`SELECT 1`);
           } catch {
-            usable = false;
+            await db.rollbackTransaction(id);
+            throw new APIError(NOT_COMPLETED, 409, undefined, true);
           }
-          if (usable) return commit.call(db, id);
-          await db.rollbackTransaction(id);
+          try {
+            await commit.call(db, id);
+          } catch (error) {
+            await finish(db, id, commitFailure(error));
+            throw error;
+          }
+          await finish(db, id, "committed");
+          return;
         }
         db.payload.logger.error(
           "A change was refused: its database transaction had failed.",
