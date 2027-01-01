@@ -4,6 +4,8 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Field, Payload, SanitizedCollectionConfig } from "payload";
+import { maskTokenRead, enforceTokenQuery } from "@/content/tokenReads";
+import { LANGUAGE_COLLECTIONS } from "@/content/state";
 import { draftRestoresOnly } from "@/endpoints/restoreAsDraft";
 import { checkRichTextField } from "@/fields/richText";
 import { fa } from "@payloadcms/translations/languages/fa";
@@ -65,7 +67,14 @@ describe("coverage of the editorial rules", () => {
 
   it("gives every draft collection the draft-only restore", () => {
     expect(drafted().map((c) => c.slug)).toEqual(
-      expect.arrayContaining(["pages", "posts", "projects"]),
+      expect.arrayContaining([
+        "pages",
+        "posts",
+        "projects",
+        "site-settings",
+        "navigation",
+        "footer",
+      ]),
     );
     for (const collection of drafted()) {
       const endpoints = collection.endpoints || [];
@@ -124,9 +133,17 @@ describe("coverage of the editorial rules", () => {
 
   it("reads one language at a time on every collection", () => {
     for (const collection of collections) {
-      expect(collection.hooks.beforeRead[0], collection.slug).toBe(
-        readOwnLanguageOnly,
-      );
+      const { slug, hooks } = collection;
+      const language = hooks.beforeRead.indexOf(readOwnLanguageOnly);
+      expect(language, slug).toBeGreaterThanOrEqual(0);
+      if (
+        [...LANGUAGE_COLLECTIONS, "redirects"].some((entry) => entry === slug)
+      ) {
+        const mask = hooks.beforeRead.indexOf(maskTokenRead);
+        expect(mask, slug).toBeGreaterThanOrEqual(0);
+        expect(mask, slug).toBeLessThan(language);
+        expect(hooks.beforeOperation, slug).toContain(enforceTokenQuery);
+      }
     }
   });
 

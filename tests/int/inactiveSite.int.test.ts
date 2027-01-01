@@ -87,7 +87,7 @@ describe("deactivated site", () => {
           name: "Inactive",
           slug: siteSlug,
           locales: ["fa", "en"],
-          defaultLocale: "fa",
+          defaultLocale: "en",
           previewUrl: "http://localhost:3999",
           previewSecret,
         },
@@ -97,6 +97,7 @@ describe("deactivated site", () => {
     page = (
       await payload.create({
         collection: "pages",
+        locale: "en",
         data: {
           title: "Page",
           slug: `inactive-page-${suffix}`,

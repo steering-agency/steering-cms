@@ -32,7 +32,7 @@ if (target) {
       name: "Hooked",
       slug: "hooked",
       locales: ["fa", "en"],
-      defaultLocale: "fa",
+      defaultLocale: "en",
       revalidateUrl: target,
     },
     overrideAccess: true,
@@ -121,7 +121,7 @@ if (email) {
         name: "Test",
         slug: "test",
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
       },
       overrideAccess: true,
     }));
@@ -136,4 +136,18 @@ if (email) {
     overrideAccess: true,
   });
   print({ userId: user.id, siteId: site.id });
+}
+
+const tokenSite = value("token-site");
+if (tokenSite) {
+  const payload = await getPayload({ config, disableOnInit: true });
+  const token = await payload.create({
+    collection: "api-tokens",
+    data: {
+      site: Number(tokenSite),
+      name: "Website reader",
+      enableAPIKey: true,
+    },
+  });
+  print({ apiKey: token.apiKey });
 }

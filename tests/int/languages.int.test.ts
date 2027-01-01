@@ -12,6 +12,7 @@ import {
   createSite,
   createUser,
   liveRows,
+  publishedFields,
   query,
   send,
   versionsOf,
@@ -47,23 +48,63 @@ describe("languages", () => {
   let secondary: "fa" | "en";
   let counter = 0;
   const name = () => `lang-${(counter += 1)}-${Date.now()}`;
+  const extraByCollection = new Map<
+    Versioned,
+    Awaited<ReturnType<typeof publishedFields>>
+  >();
 
   beforeAll(async () => {
     payload = await getTestPayload();
     primary = (payload.config.localization as { defaultLocale: "fa" | "en" })
       .defaultLocale;
     secondary = primary === "fa" ? "en" : "fa";
-    site = await createSite(payload, "languages");
+    site = await createSite(payload, "languages", "en");
     token = (await createUser(payload, "languages", "super-admin")).token;
+    for (const collection of VERSIONED) {
+      extraByCollection.set(
+        collection,
+        await publishedFields(payload, collection, site),
+      );
+    }
   });
+
+  const fields = (collection: Versioned) =>
+    extraByCollection.get(collection) ?? {};
+
+  const approveAndPublishPersian = async (
+    collection: Versioned,
+    id: number,
+  ) => {
+    const state = await send(
+      "GET",
+      `/api/${collection}/${id}/language-state?locale=fa`,
+      { token },
+    );
+    expect(state.status, state.message).toBe(200);
+    const approved = await send(
+      "POST",
+      `/api/${collection}/${id}/approve-language`,
+      { token },
+      { locale: "fa", fingerprint: state.body.fingerprint },
+    );
+    expect(approved.status, approved.message).toBe(200);
+    const published = await send(
+      "PATCH",
+      `/api/${collection}/${id}?locale=en`,
+      { token },
+      { _status: "published", languages: ["en", "fa"] },
+    );
+    expect(published.status, published.message).toBe(200);
+  };
 
   const published = async (collection: Versioned, extra: object = {}) => {
     const value = name();
     const answer = await send(
       "POST",
-      `/api/${collection}?locale=${primary}`,
+      `/api/${collection}?locale=en`,
       { token },
       contentData(value, site, {
+        ...fields(collection),
         slug: value,
         _status: "published",
         ...extra,
@@ -86,7 +127,7 @@ describe("languages", () => {
 
       const answer = await send(
         "PATCH",
-        `/api/${collection}/${id}?locale=${secondary}`,
+        `/api/${collection}/${id}?locale=fa`,
         { token },
         { title: "Second", summary: "s", _status: "published" },
       );
@@ -98,25 +139,23 @@ describe("languages", () => {
         payload,
         sql`SELECT ${sql.identifier(field.column)} AS value
               FROM ${sql.identifier(`${collection}_localized`)}
-             WHERE _parent_id = ${id} AND _locale = ${secondary}`,
+             WHERE _parent_id = ${id} AND _locale = 'fa'`,
       );
       expect(row!.value).toBeNull();
       for (const read of [
-        await send("GET", `/api/${collection}/${id}?locale=${secondary}`, {
+        await send("GET", `/api/${collection}/${id}?locale=fa`, {
           token,
         }),
-        await send(
-          "GET",
-          `/api/${collection}/${id}?locale=${secondary}&draft=true`,
-          { token },
-        ),
+        await send("GET", `/api/${collection}/${id}?locale=fa&draft=true`, {
+          token,
+        }),
       ]) {
         expect(field.read(read.body) ?? null).toBeNull();
       }
       const local = await payload.findByID({
         collection,
         id,
-        locale: secondary,
+        locale: "fa",
       });
       expect(
         field.read(local as unknown as Record<string, unknown>) ?? null,
@@ -132,7 +171,7 @@ describe("languages", () => {
           "POST",
           `/api/pages?${search}`,
           { token },
-          contentData(value, site, { _status: "published" }),
+          contentData(value, site, { _status: "draft" }),
         );
         expect(created.status, created.message).toBe(201);
         const id = created.doc!.id;
@@ -140,7 +179,7 @@ describe("languages", () => {
           "PATCH",
           `/api/pages/${id}?${search}`,
           { token },
-          { title: `${value} again`, _status: "published" },
+          { title: `${value} again`, _status: "draft" },
         );
         expect(updated.status, updated.message).toBe(200);
         const read = await send("GET", `/api/pages/${id}?${search}`, { token });
@@ -148,11 +187,15 @@ describe("languages", () => {
           title: `${value} again`,
           slug: value,
         });
-        const english = await send("GET", `/api/pages/${id}?locale=en`, {
-          token,
-        });
-        expect(english.body.title ?? null).toBeNull();
-        expect(english.body.slug).toBe(value);
+        const other = await send(
+          "GET",
+          `/api/pages/${id}?locale=${secondary}`,
+          {
+            token,
+          },
+        );
+        expect(other.body.title ?? null).toBeNull();
+        expect(other.body.slug).toBe(value);
 
         // Version reads and restores take the language early.
         const versions = await send(
@@ -200,27 +243,33 @@ describe("languages", () => {
 
     beforeAll(async () => {
       for (const missing of ["primary", "secondary"] as const) {
-        const { empty, filled } = languages(missing);
+        const { filled } = languages(missing);
         const value = name();
         const created = await send(
           "POST",
-          `/api/posts?locale=${filled}`,
+          "/api/posts?locale=en",
           { token },
-          contentData(value, site, {
+          contentData("titled", site, {
+            ...fields("posts"),
             slug: value,
-            excerpt: "other-language-only",
+            ...(filled === "en" ? { excerpt: "other-language-only" } : {}),
             _status: "published",
           }),
         );
         expect(created.status, created.message).toBe(201);
         documents[missing] = created.doc!.id;
-        const titled = await send(
+        const persianDraft = await send(
           "PATCH",
-          `/api/posts/${documents[missing]}?locale=${empty}`,
+          `/api/posts/${documents[missing]}?locale=fa&draft=true`,
           { token },
-          { title: "titled", _status: "published" },
+          {
+            title: "titled",
+            ...(filled === "fa" ? { excerpt: "other-language-only" } : {}),
+            _status: "draft",
+          },
         );
-        expect(titled.status, titled.message).toBe(200);
+        expect(persianDraft.status, persianDraft.message).toBe(200);
+        await approveAndPublishPersian("posts", documents[missing]);
       }
       callers.push({ label: "super-admin", token });
       for (const role of ["site-admin", "site-editor"] as const) {
@@ -290,13 +339,6 @@ describe("languages", () => {
         expect(
           (one.body.version as Record<string, unknown>).excerpt ?? null,
         ).toBeNull();
-        const restored = await send(
-          "POST",
-          `/api/posts/versions/${version!.id}?${search}`,
-          { token },
-        );
-        expect(restored.status, restored.message).toBe(200);
-        expect(restored.body.excerpt ?? null).toBeNull();
         // Named in the address, and in the body of the write.
         for (const [path, body] of [
           [search, {}],
@@ -312,6 +354,13 @@ describe("languages", () => {
           expect(answer.status, answer.message).toBe(200);
           expect(answer.doc!.excerpt ?? null, JSON.stringify(body)).toBeNull();
         }
+        const restored = await send(
+          "POST",
+          `/api/posts/versions/${version!.id}?${search}`,
+          { token },
+        );
+        expect(restored.status, restored.message).toBe(200);
+        expect(restored.body.excerpt ?? null).toBeNull();
       });
 
       it(`ignores it in a GET sent as a POST (${missing} empty)`, async () => {
@@ -403,15 +452,29 @@ describe("languages", () => {
         const value = name();
         const page = await payload.create({
           collection: "pages",
-          locale: filled,
+          locale: "en",
           data: {
             title: value,
             slug: value,
             site,
-            seo: { metaTitle: "other-language-only" },
+            ...(filled === "en"
+              ? { seo: { metaTitle: "other-language-only" } }
+              : {}),
             _status: "published",
           },
         });
+        if (filled === "fa") {
+          await payload.update({
+            collection: "pages",
+            id: page.id,
+            locale: "fa",
+            data: {
+              title: value,
+              seo: { metaTitle: "other-language-only" },
+              _status: "published",
+            },
+          });
+        }
         const answer = await payload.update({
           collection: "pages",
           id: page.id,
@@ -446,37 +509,46 @@ describe("languages", () => {
     it("fills nothing in a linked document", async () => {
       const value = name();
       const target = await published("pages");
+      const linkContent = {
+        root: {
+          type: "root",
+          version: 1,
+          children: [
+            {
+              type: "link",
+              version: 3,
+              fields: {
+                linkType: "internal",
+                doc: { relationTo: "pages", value: target },
+              },
+              children: [],
+            },
+          ],
+        },
+      };
       const source = await send(
         "POST",
-        `/api/pages?locale=${secondary}`,
+        "/api/pages?locale=en",
         { token },
         contentData(value, site, {
           slug: value,
           _status: "published",
-          content: {
-            root: {
-              type: "root",
-              version: 1,
-              children: [
-                {
-                  type: "link",
-                  version: 3,
-                  fields: {
-                    linkType: "internal",
-                    doc: { relationTo: "pages", value: target },
-                  },
-                  children: [],
-                },
-              ],
-            },
-          },
+          content: linkContent,
         }),
       );
       expect(source.status, source.message).toBe(201);
+      const persian = await send(
+        "PATCH",
+        `/api/pages/${source.doc!.id}?locale=fa&draft=true`,
+        { token },
+        { title: "لینک", content: linkContent, _status: "draft" },
+      );
+      expect(persian.status, persian.message).toBe(200);
+      await approveAndPublishPersian("pages", source.doc!.id);
       for (const caller of callers) {
         const read = await send(
           "GET",
-          `/api/pages/${source.doc!.id}?locale=${secondary}&fallback-locale=${primary}&depth=2`,
+          `/api/pages/${source.doc!.id}?locale=fa&fallback-locale=en&depth=2`,
           caller,
         );
         expect(read.status, read.message).toBe(200);
@@ -499,19 +571,19 @@ describe("languages", () => {
 
       const created = await send(
         "POST",
-        `/api/pages?locale=${secondary}&${query_()}`,
+        `/api/pages?locale=en&${query_()}`,
         { token },
         contentData(value, site, { slug: value, _status: "published" }),
       );
       const updated = await send(
         "PATCH",
-        `/api/pages/${id}?${query_()}`,
+        `/api/pages/${id}?locale=en&${query_()}`,
         { token },
         { title: "changed", _status: "published" },
       );
       const bulk = await send(
         "PATCH",
-        `/api/pages?${query_()}&where[id][equals]=${id}`,
+        `/api/pages?locale=en&${query_()}&where[id][equals]=${id}`,
         { token },
         { title: "changed", _status: "published" },
       );
@@ -536,6 +608,7 @@ describe("languages", () => {
         payload.update({
           collection: "pages",
           id,
+          locale: "en",
           data: { title: "changed", _status: "published" },
           publishSpecificLocale: secondary,
         }),
@@ -544,6 +617,7 @@ describe("languages", () => {
         payload.update({
           collection: "pages",
           where: { id: { equals: id } },
+          locale: "en",
           data: { title: "changed", _status: "published" },
           publishSpecificLocale: secondary,
         }),

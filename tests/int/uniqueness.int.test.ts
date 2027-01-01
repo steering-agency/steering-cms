@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Payload } from "payload";
 import { sql } from "@payloadcms/db-postgres";
+import { defaultLocaleOf } from "@/lib/locales";
+import { publishedFields } from "./fixtures";
 import { getTestPayload, login, rest } from "./helpers";
 
 const password = "int-test-password-1";
@@ -30,8 +32,13 @@ describe("unique slugs and redirects", () => {
   let siteA: number;
   let siteB: number;
   let apiKey: string;
+  let slugLocale: Locale;
   const suffix = Date.now();
   const slug = (name: string) => `u-${name}-${suffix}`;
+  const extraByKey = new Map<
+    string,
+    Awaited<ReturnType<typeof publishedFields>>
+  >();
 
   const createSite = async (name: string) =>
     (
@@ -41,7 +48,7 @@ describe("unique slugs and redirects", () => {
           name,
           slug: `${name}-${suffix}`,
           locales: ["fa", "en"],
-          defaultLocale: "fa",
+          defaultLocale: "en",
         },
         overrideAccess: true,
       })
@@ -49,8 +56,17 @@ describe("unique slugs and redirects", () => {
 
   beforeAll(async () => {
     payload = await getTestPayload();
+    slugLocale = defaultLocaleOf(payload.config);
     siteA = await createSite("uniq-a");
     siteB = await createSite("uniq-b");
+    for (const site of [siteA, siteB]) {
+      for (const collection of ["pages", "posts", "projects"] as const) {
+        extraByKey.set(
+          `${collection}:${site}`,
+          await publishedFields(payload, collection, site),
+        );
+      }
+    }
     const email = `super-uniq-${suffix}@example.com`;
     await payload.create({
       collection: "users",
@@ -110,20 +126,36 @@ describe("unique slugs and redirects", () => {
     options: {
       site?: number;
       collection?: ContentCollection;
-      locale?: Locale;
+      locale?: Locale | "all";
       status?: "draft" | "published";
     } = {},
   ) => {
     const {
       site = siteA,
       collection = "pages",
-      locale = "fa",
+      locale = "all",
       status = "draft",
     } = options;
+    const extra = extraByKey.get(`${collection}:${site}`) ?? {};
+    const localizedExtra =
+      "client" in extra && typeof extra.client === "string"
+        ? { ...extra, client: { fa: extra.client, en: extra.client } }
+        : extra;
+    const body =
+      locale === "all"
+        ? {
+            ...localizedExtra,
+            title: { fa: value, en: value },
+            summary: { fa: "s", en: "s" },
+            slug: { fa: value, en: value },
+            site,
+            _status: status,
+          }
+        : data(value, site, { ...extra, _status: status });
     return send(
       "POST",
       `/api/${collection}?locale=${locale}${status === "draft" ? "&draft=true" : ""}`,
-      data(value, site, { _status: status }),
+      body,
     );
   };
 
@@ -139,21 +171,27 @@ describe("unique slugs and redirects", () => {
   const update = (
     id: number,
     body: object,
-    query = "locale=fa",
+    query = `locale=${slugLocale}`,
     collection: ContentCollection = "pages",
   ) => send("PATCH", `/api/${collection}/${id}?${query}`, body);
 
-  const draftRename = (id: number, value: string, locale: Locale = "fa") =>
-    update(id, { slug: value }, `locale=${locale}&draft=true`);
+  const draftRename = (
+    id: number,
+    value: string,
+    locale: Locale = slugLocale,
+  ) => update(id, { slug: value }, `locale=${locale}&draft=true`);
 
-  const publish = (id: number, body: object = {}, locale: Locale = "fa") =>
-    update(id, { ...body, _status: "published" }, `locale=${locale}`);
+  const publish = (
+    id: number,
+    body: object = {},
+    locale: Locale = slugLocale,
+  ) => update(id, { ...body, _status: "published" }, `locale=${locale}`);
 
   const bulk = (
     ids: number[],
     body: object,
-    query = "locale=fa",
-    collection = "pages",
+    query = `locale=${slugLocale}`,
+    collection: ContentCollection | "redirects" = "pages",
   ) =>
     send(
       "PATCH",
@@ -434,7 +472,7 @@ describe("unique slugs and redirects", () => {
       const result = await bulk(
         ids,
         { slug: value, _status: status },
-        `locale=fa${status === "draft" ? "&draft=true" : ""}`,
+        `locale=${slugLocale}${status === "draft" ? "&draft=true" : ""}`,
       );
       expect(result.status, result.message).toBe(400);
       // At most the one document that claimed the slug first.
@@ -543,10 +581,10 @@ describe("unique slugs and redirects", () => {
   it("keeps slugKey closed to reads, queries and writes", async () => {
     const value = slug("hidden");
     const id = await created(value, { status: "published" });
-    const read = await rest(`/api/pages/${id}?locale=fa`, { apiKey });
+    const read = await rest(`/api/pages/${id}?locale=en`, { apiKey });
     expect(read.status).toBe(200);
     expect(Object.keys((await read.json()) as object)).not.toContain("slugKey");
-    const asAdmin = await rest(`/api/pages/${id}?locale=fa`, { token });
+    const asAdmin = await rest(`/api/pages/${id}?locale=en`, { token });
     expect(Object.keys((await asAdmin.json()) as object)).not.toContain(
       "slugKey",
     );
@@ -612,9 +650,9 @@ describe("unique slugs and redirects", () => {
       await pause(1500);
       expect(done).toBe(false);
       expect(await lock.waiting()).toBe(1);
-      // Other sites and other collections are not held back.
+      // Other sites (and other collections on them) are not held back.
       await created(slug("lock-b"), { site: siteB });
-      await created(slug("lock-post"), { collection: "posts" });
+      await created(slug("lock-post"), { collection: "posts", site: siteB });
     } finally {
       await lock.release();
     }
@@ -625,7 +663,11 @@ describe("unique slugs and redirects", () => {
     const id = await created(slug("lock-move"), { site: siteB });
     const lock = await holdLock("pages", siteA);
     try {
-      const moved = await update(id, { site: siteA }, "locale=fa&draft=true");
+      const moved = await update(
+        id,
+        { site: siteA },
+        `locale=${slugLocale}&draft=true`,
+      );
       expect(moved.status, moved.message).toBe(400);
       expect(await lock.waiting()).toBe(0);
     } finally {
@@ -644,13 +686,13 @@ describe("unique slugs and redirects", () => {
       const started = Date.now();
       const [single, many] = await Promise.all([
         create(slug("lock-timeout")),
-        bulk(ids, { title: "bulk waited" }, "locale=fa&draft=true"),
+        bulk(ids, { title: "bulk waited" }, `locale=${slugLocale}&draft=true`),
       ]);
       expect(Date.now() - started).toBeGreaterThanOrEqual(9_000);
       expect(single.status, single.message).toBe(409);
       expect(many.status).toBe(400);
       expect(await holders(slug("lock-timeout"))).toEqual([]);
-      // The other site's document in the same bulk edit is saved normally.
+      // Bulk edits roll back atomically when one document's lock times out.
       expect(many.errors.length).toBe(1);
     } finally {
       await lock.release();

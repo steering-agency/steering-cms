@@ -1,4 +1,5 @@
 import type { Field } from "payload";
+import { media } from "./contentModel";
 
 export const seoField: Field = {
   name: "seo",
@@ -11,7 +12,7 @@ export const seoField: Field = {
       localized: true,
       maxLength: 170,
     },
-    { name: "ogImage", type: "upload", relationTo: "media" },
+    media("ogImage", "image"),
     {
       name: "canonicalUrl",
       type: "text",

@@ -11,6 +11,7 @@ import {
   createSite,
   createUser,
   liveRows,
+  publishedFields,
   query,
   send,
   versionsOf,
@@ -98,20 +99,35 @@ describe("rich text", () => {
   let token: string;
   let counter = 0;
   const name = () => `rt-${(counter += 1)}-${Date.now()}`;
+  const extraByCollection = new Map<
+    Versioned,
+    Awaited<ReturnType<typeof publishedFields>>
+  >();
 
   beforeAll(async () => {
     payload = await getTestPayload();
-    site = await createSite(payload, "richtext");
+    site = await createSite(payload, "richtext", "en");
     token = (await createUser(payload, "richtext", "super-admin")).token;
+    for (const collection of VERSIONED) {
+      extraByCollection.set(
+        collection,
+        await publishedFields(payload, collection, site),
+      );
+    }
   });
 
   const create = (collection: Versioned, content: unknown, extra = {}) => {
     const value = name();
     return send(
       "POST",
-      `/api/${collection}?locale=fa`,
+      `/api/${collection}?locale=en`,
       { token },
-      contentData(value, site, { content, _status: "published", ...extra }),
+      contentData(value, site, {
+        ...(extraByCollection.get(collection) ?? {}),
+        content,
+        _status: "published",
+        ...extra,
+      }),
     );
   };
 
@@ -119,7 +135,7 @@ describe("rich text", () => {
     collection: Versioned,
     id: number,
     content: unknown,
-    search = "locale=fa",
+    search = "locale=en",
   ) =>
     send(
       "PATCH",
@@ -138,7 +154,7 @@ describe("rich text", () => {
     query(
       payload,
       sql`SELECT content FROM ${sql.identifier(`${collection}_localized`)}
-           WHERE _parent_id = ${id} ORDER BY _locale`,
+           WHERE _parent_id = ${id} AND _locale = 'en'`,
     );
 
   /** Writes past the application, as content stored before the rule would be. */
@@ -170,8 +186,8 @@ describe("rich text", () => {
             await create(collection, linked(url)),
             await create(collection, linked(url), { _status: "draft" }),
             await patch(collection, id, linked(url)),
-            await patch(collection, id, linked(url), "locale=en"),
-            await patch(collection, id, linked(url), "locale=fa&draft=true"),
+            await patch(collection, id, linked(url), "locale=fa"),
+            await patch(collection, id, linked(url), "locale=en&draft=true"),
             await patch(
               collection,
               id,
@@ -186,7 +202,8 @@ describe("rich text", () => {
             payload.update({
               collection,
               id,
-              data: { content: linked(url) as never },
+              locale: "en",
+              data: { content: linked(url) as never, _status: "published" },
             }),
             label,
           ).rejects.toThrow(/content/i);
@@ -256,19 +273,19 @@ describe("rich text", () => {
 
       it("does not bring an unsafe link back by restore or duplicate", async () => {
         const id = await made(collection, linked("/safe"));
-        // Both languages have a version of their own; only English is unsafe.
-        const english = await send(
+        // Both languages have a version of their own; only Persian is unsafe.
+        const persian = await send(
           "PATCH",
-          `/api/${collection}/${id}?locale=en`,
+          `/api/${collection}/${id}?locale=fa`,
           { token },
           {
-            title: "english",
+            title: "persian",
             summary: "s",
-            content: linked("/en"),
+            content: linked("/fa"),
             _status: "published",
           },
         );
-        expect(english.status, english.message).toBe(200);
+        expect(persian.status, persian.message).toBe(200);
         await planted(collection, id, "javascript:alert(1)");
         const version = (await versionsOf(payload, collection, id))[0]!.id;
         const before = await liveRows(payload, collection, id);
@@ -282,7 +299,7 @@ describe("rich text", () => {
         expect(restored.status, restored.message).toBe(400);
         const copy = await send(
           "POST",
-          `/api/${collection}/${id}/duplicate?locale=fa&draft=true`,
+          `/api/${collection}/${id}/duplicate?locale=en&draft=true`,
           { token },
           { _status: "draft" },
         );
@@ -364,9 +381,10 @@ describe("rich text", () => {
   }
 
   it("shows another site's token no more than the id behind a link", async () => {
-    const other = await createSite(payload, "richtext-other");
+    const other = await createSite(payload, "richtext-other", "en");
     const hidden = await payload.create({
       collection: "pages",
+      locale: "en",
       data: {
         title: "private title of another site",
         slug: name(),
@@ -374,19 +392,31 @@ describe("rich text", () => {
         _status: "published",
       },
     });
-    const id = await made(
-      "pages",
-      state(
-        paragraph(
-          link(undefined, {
-            linkType: "internal",
-            doc: { relationTo: "pages", value: hidden.id },
-          }),
-        ),
+    const crossSiteLink = state(
+      paragraph(
+        link(undefined, {
+          linkType: "internal",
+          doc: { relationTo: "pages", value: hidden.id },
+        }),
       ),
     );
+    // Publishing a cross-site internal link is refused by the server.
+    const refused = await create("pages", crossSiteLink);
+    expect(refused.status, refused.message).toBe(400);
+
+    // Even if a pre-existing cross-site link is stored in the database, a
+    // website token still cannot read the target document.
+    const id = await made("pages", state(paragraph(text("safe"))));
+    const json = JSON.stringify(crossSiteLink);
+    await query(
+      payload,
+      sql`UPDATE pages_localized SET content = ${json}::jsonb
+           WHERE _parent_id = ${id} AND _locale = 'en'`,
+    );
     const apiKey = await createApiKey(payload, site);
-    const read = await send("GET", `/api/pages/${id}?depth=2`, { apiKey });
+    const read = await send("GET", `/api/pages/${id}?locale=en&depth=2`, {
+      apiKey,
+    });
     expect(read.status, read.message).toBe(200);
     expect(JSON.stringify(read.body)).not.toContain("private title");
   });
@@ -415,11 +445,21 @@ describe("rich text saved with more formatting than the editor offers", () => {
   let token: string;
   let counter = 0;
   const name = () => `rt-old-${(counter += 1)}-${Date.now()}`;
+  const extraByCollection = new Map<
+    "pages" | "posts",
+    Awaited<ReturnType<typeof publishedFields>>
+  >();
 
   beforeAll(async () => {
     payload = await getTestPayload();
-    site = await createSite(payload, "richtext-old");
+    site = await createSite(payload, "richtext-old", "en");
     token = (await createUser(payload, "richtext-old", "super-admin")).token;
+    for (const collection of ["pages", "posts"] as const) {
+      extraByCollection.set(
+        collection,
+        await publishedFields(payload, collection, site),
+      );
+    }
   });
 
   const BOLD = 1;
@@ -445,14 +485,21 @@ describe("rich text saved with more formatting than the editor offers", () => {
     const value = name();
     const answer = await send(
       "POST",
-      `/api/${collection}?locale=fa`,
+      `/api/${collection}?locale=en`,
       { token },
       contentData(value, site, {
+        ...(extraByCollection.get(collection) ?? {}),
         content: state(paragraph(text())),
         _status: "published",
       }),
     );
     expect(answer.status, answer.message).toBe(201);
+    const persian = await patch(collection, answer.doc!.id, {
+      title: value,
+      content: state(paragraph(text())),
+      _status: "published",
+    });
+    expect(persian.status, persian.message).toBe(200);
     return answer.doc!.id;
   };
 
@@ -513,7 +560,8 @@ describe("rich text saved with more formatting than the editor offers", () => {
       await payload.update({
         collection,
         id,
-        data: { title: "local" } as never,
+        locale: "fa",
+        data: { title: "local", _status: "published" } as never,
       });
       expect(await held(collection, id)).toEqual(old);
 
@@ -586,6 +634,7 @@ describe("rich text saved with more formatting than the editor offers", () => {
     it(`adds no heading of another level to ${collection}, and lets each be corrected`, async () => {
       const id = await made(collection);
       await plant(collection, id, state(titled("h4")));
+      const beforeFix = (await versionsOf(payload, collection, id)).at(-1)!.id;
       const before = await liveRows(payload, collection, id);
       for (const content of [
         state(titled("h4"), titled("h4", "second")),
@@ -622,10 +671,9 @@ describe("rich text saved with more formatting than the editor offers", () => {
       expect(tags(await held(collection, id))).toEqual(["h2"]);
       // Restoring the version from before brings its own heading back, as a
       // draft: the live document stays corrected.
-      const [first] = await versionsOf(payload, collection, id);
       const restored = await send(
         "POST",
-        `/api/${collection}/versions/${first!.id}`,
+        `/api/${collection}/versions/${beforeFix}`,
         { token },
       );
       expect(restored.status, restored.message).toBe(200);

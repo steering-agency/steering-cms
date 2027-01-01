@@ -19,7 +19,7 @@ describe("API token access", () => {
         name: "Token A",
         slug: `token-a-${suffix}`,
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
       },
       overrideAccess: true,
     });
@@ -29,7 +29,7 @@ describe("API token access", () => {
         name: "Token B",
         slug: `token-b-${suffix}`,
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
       },
       overrideAccess: true,
     });
@@ -55,6 +55,7 @@ describe("API token access", () => {
     publishedA = (
       await payload.create({
         collection: "pages",
+        locale: "en",
         data: {
           title: "Published A",
           slug: `pub-a-${suffix}`,
@@ -67,6 +68,7 @@ describe("API token access", () => {
     draftA = (
       await payload.create({
         collection: "pages",
+        locale: "en",
         data: {
           title: "Draft A",
           slug: `draft-a-${suffix}`,
@@ -80,6 +82,7 @@ describe("API token access", () => {
     publishedB = (
       await payload.create({
         collection: "pages",
+        locale: "en",
         data: {
           title: "Published B",
           slug: `pub-b-${suffix}`,

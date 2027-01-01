@@ -7,6 +7,7 @@ import {
   createSite,
   createUser,
   liveRows,
+  publishedFields,
   send,
   versionsOf,
 } from "./fixtures";
@@ -21,7 +22,7 @@ describe("version history", () => {
 
   beforeAll(async () => {
     payload = await getTestPayload();
-    site = await createSite(payload, "retention");
+    site = await createSite(payload, "retention", "en");
     token = (await createUser(payload, "retention", "super-admin")).token;
   });
 
@@ -30,9 +31,12 @@ describe("version history", () => {
       const value = `keep-${collection}-${Date.now()}`;
       const created = await send(
         "POST",
-        `/api/${collection}?locale=fa`,
+        `/api/${collection}?locale=en`,
         { token },
-        contentData(value, site, { _status: "published" }),
+        contentData(value, site, {
+          ...(await publishedFields(payload, collection, site)),
+          _status: "published",
+        }),
       );
       expect(created.status, created.message).toBe(201);
       const id = created.doc!.id;
@@ -43,6 +47,7 @@ describe("version history", () => {
         await payload.update({
           collection,
           id,
+          locale: "en",
           draft: true,
           data: { title: `draft ${i}` },
         });
@@ -55,7 +60,7 @@ describe("version history", () => {
       for (let i = 0; i < LATER; i += 1) {
         const restored = await send(
           "POST",
-          `/api/${collection}/versions/${versions.at(-1)!.id}`,
+          `/api/${collection}/versions/${versions.at(-1)!.id}?locale=en`,
           { token },
         );
         expect(restored.status, restored.message).toBe(200);
@@ -70,7 +75,7 @@ describe("version history", () => {
       const before = await liveRows(payload, collection, id);
       const restored = await send(
         "POST",
-        `/api/${collection}/versions/${live!.id}`,
+        `/api/${collection}/versions/${live!.id}?locale=en`,
         { token },
       );
       expect(restored.status, restored.message).toBe(200);
@@ -81,12 +86,14 @@ describe("version history", () => {
       await payload.update({
         collection,
         id,
+        locale: "en",
         data: { title: "published again", _status: "published" },
       });
       for (let i = 0; i < LATER; i += 1) {
         await payload.update({
           collection,
           id,
+          locale: "en",
           draft: true,
           data: { title: `after ${i}` },
         });
@@ -97,7 +104,7 @@ describe("version history", () => {
       expect(
         versions
           .filter((v) => v.version._status === "published")
-          .map((v) => v.version.title!.fa),
+          .map((v) => v.version.title!.en),
       ).toEqual(["published again"]);
 
       await payload.delete({ collection, id });

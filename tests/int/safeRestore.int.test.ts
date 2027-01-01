@@ -13,6 +13,7 @@ import {
   createSite,
   createUser,
   liveRows,
+  publishedFields,
   query,
   send,
   versionsOf,
@@ -109,11 +110,15 @@ describe("safe restore", () => {
   let counter = 0;
   const stamp = Date.now();
   const unique = () => `r${(counter += 1)}-${stamp}`;
+  const fixtures = new Map<
+    string,
+    Awaited<ReturnType<typeof publishedFields>>
+  >();
 
   beforeAll(async () => {
     payload = await getTestPayload();
-    siteA = await createSite(payload, "restore-a");
-    siteB = await createSite(payload, "restore-b");
+    siteA = await createSite(payload, "restore-a", "en");
+    siteB = await createSite(payload, "restore-b", "en");
     const user = async (
       identity: Identity,
       role: "super-admin" | "site-admin" | "site-editor",
@@ -148,15 +153,32 @@ describe("safe restore", () => {
 
   const create = async (
     collection: Versioned,
-    data: object,
-    query_ = "locale=fa",
+    data: { site: number },
+    query_ = "locale=en",
   ) => {
-    const answer = await send(
-      "POST",
-      `/api/${collection}?${query_}`,
-      admin(),
-      data,
-    );
+    const key = `${collection}:${data.site}`;
+    let fields = fixtures.get(key);
+    if (!fields) {
+      fields = await publishedFields(payload, collection, data.site);
+      if (fields.cover) {
+        const translated = await send(
+          "PATCH",
+          `/api/media/${fields.cover}?locale=fa`,
+          admin(),
+          {
+            alt: "تصویر",
+            languages: ["en", "fa"],
+            confirmLanguages: ["fa"],
+          },
+        );
+        expect(translated.status, translated.message).toBe(200);
+      }
+      fixtures.set(key, fields);
+    }
+    const answer = await send("POST", `/api/${collection}?${query_}`, admin(), {
+      ...fields,
+      ...data,
+    });
     expect(answer.status, answer.message).toBe(201);
     return answer.doc!.id;
   };
@@ -165,7 +187,7 @@ describe("safe restore", () => {
     collection: Versioned,
     id: number,
     data: object,
-    query_ = "locale=fa",
+    query_ = "locale=en",
   ) => {
     const answer = await send(
       "PATCH",
@@ -186,11 +208,36 @@ describe("safe restore", () => {
         _status: "published",
       }),
     );
+    const path = `/api/${collection}/${id}`;
+    await patch(
+      collection,
+      id,
+      {
+        title: `Old ${value}`,
+        ...(collection === "projects" ? { client: "استودیو نمونه" } : {}),
+        _status: "draft",
+      },
+      "locale=fa&draft=true",
+    );
+    const review = await send(
+      "GET",
+      `${path}/language-state?locale=fa`,
+      admin(),
+    );
+    const approved = await send("POST", `${path}/approve-language`, admin(), {
+      locale: "fa",
+      fingerprint: review.body.fingerprint,
+    });
+    expect(approved.status, approved.message).toBe(200);
+    await patch(collection, id, {
+      _status: "published",
+      languages: ["en", "fa"],
+    });
+    const oldest = (await versionsOf(payload, collection, id)).at(-1)!.id;
     await patch(collection, id, {
       title: `Live ${value}`,
       _status: "published",
     });
-    const oldest = (await versionsOf(payload, collection, id))[0]!.id;
     return { id, value, oldest };
   };
 
@@ -297,10 +344,16 @@ describe("safe restore", () => {
 
       it("refuses a version whose slug was taken since", async () => {
         const { id, value, oldest } = await twice(collection);
-        await patch(collection, id, {
-          slug: `${value}-new`,
-          _status: "published",
-        });
+        await patch(
+          collection,
+          id,
+          {
+            slug: { en: `${value}-new`, fa: `${value}-new` },
+            _status: "published",
+            languages: ["en"],
+          },
+          "locale=all",
+        );
         await create(
           collection,
           contentData("Taker", siteA, { slug: value, _status: "published" }),
@@ -414,9 +467,10 @@ describe("safe restore", () => {
           const restore = () =>
             send("POST", plain(collection, oldest), admin());
           const publish = () =>
-            send("PATCH", `/api/${collection}/${id}?locale=fa`, admin(), {
+            send("PATCH", `/api/${collection}/${id}?locale=en`, admin(), {
               title,
               _status: "published",
+              languages: ["en"],
             });
           const first = restoreFirst ? restore() : publish();
           await new Promise((resolve) => setTimeout(resolve, 500));
@@ -430,9 +484,12 @@ describe("safe restore", () => {
 
           const results = await Promise.all([first, second]);
           expect(results.map((r) => r.status)).toEqual([200, 200]);
-          const live = await read(collection, id);
-          expect(live).toContain(title);
-          expect(live).not.toContain(`Old ${value}`);
+          const live = await send(
+            "GET",
+            `/api/${collection}/${id}?locale=en`,
+            admin(),
+          );
+          expect(live.body.title).toBe(title);
         }
       });
     });

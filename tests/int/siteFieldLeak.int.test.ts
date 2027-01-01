@@ -36,7 +36,7 @@ describe("site restricted fields", () => {
         name: "Leak A",
         slug: `leak-a-${suffix}`,
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
         revalidateUrl: "http://localhost:3999/revalidate",
         previewUrl: "http://localhost:3999",
       },
@@ -81,6 +81,7 @@ describe("site restricted fields", () => {
 
     const page = await payload.create({
       collection: "pages",
+      locale: "en",
       data: {
         title: "Leak page",
         slug: `leak-page-${suffix}`,
@@ -146,6 +147,7 @@ describe("site restricted fields", () => {
     expect(secrets?.previewSecret).toBeTruthy();
     const draft = await payload.create({
       collection: "pages",
+      locale: "en",
       data: {
         title: "Leak draft",
         slug: `leak-draft-${Date.now()}`,

@@ -49,7 +49,7 @@ describe("a reported save is a stored save", () => {
           name: slug,
           slug,
           locales: ["fa", "en"],
-          defaultLocale: "fa",
+          defaultLocale: "en",
         },
         overrideAccess: true,
       })
@@ -184,7 +184,7 @@ describe("a reported save is a stored save", () => {
     const slug = unique("page");
     const restore = await failingJobs(site);
     try {
-      const created = await send("POST", "/api/pages?locale=fa", {
+      const created = await send("POST", "/api/pages?locale=en", {
         title: slug,
         slug,
         site,
@@ -208,13 +208,13 @@ describe("a reported save is a stored save", () => {
     const slug = unique("page");
     const { id } = await payload.create({
       collection: "pages",
-      locale: "fa",
+      locale: "en",
       data: { title: slug, slug, site, _status: "published" },
     });
     const stored = () =>
       rows(
         `SELECT l.title, (SELECT count(*)::int FROM _pages_v v WHERE v.parent_id = $1) AS versions
-           FROM pages_localized l WHERE l._parent_id = $1 AND l._locale = 'fa'`,
+           FROM pages_localized l WHERE l._parent_id = $1 AND l._locale = 'en'`,
         [id],
       );
     const before = await stored();
@@ -224,7 +224,7 @@ describe("a reported save is a stored save", () => {
         payload.update({
           collection: "pages",
           id,
-          locale: "fa",
+          locale: "en",
           data: { title: "changed", _status: "published" },
         }),
       ).rejects.toThrow(REFUSED);

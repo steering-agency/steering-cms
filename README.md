@@ -136,6 +136,7 @@ Both stop without changing anything when:
 - the database was changed by development mode (schema push)
 - the migration history has diverged from this version
 - the database holds duplicate slugs or redirects that a pending migration must make unique
+- existing navigation cannot meet the pending content-model migration's publication rules
 
 The database must already exist. A wrong name in `DATABASE_URI` is an error, not a new empty database.
 
@@ -145,7 +146,7 @@ Do not use `payload migrate`, `migrate:down`, `migrate:refresh`, `migrate:reset`
 
 ### Rolling back
 
-Deploy the previous image and leave the schema as it is. Never run `migrate:down` in production.
+Leave the schema as it is. Follow the [content-model rollback procedure](docs/OPERATIONS.md#rolling-back-the-content-model) before starting a previous image across that migration. Never run `migrate:down` in production.
 
 ### Upgrading to unique slugs and redirects
 
@@ -359,11 +360,15 @@ Authenticate REST calls with:
 Authorization: api-tokens API-Key <key>
 ```
 
-Example:
+Example for an English-default site:
 
 ```
-GET /api/pages?where[slug][equals]=about&locale=fa&depth=1
+GET /api/pages?where[slug][equals]=about&locale=en&depth=1
 ```
+
+Unapproved Persian text is returned as `null` on `locale=fa` reads and in the `fa` entries on `locale=all` reads. Eligible English text remains available in `locale=en` and in the `en` entries on `locale=all`. The CMS retains the stored Persian text and version history.
+
+An unchanged English publication from before the content-model upgrade remains readable when its earlier published version can be verified and only newly introduced field requirements are unmet. Complete the current requirements before publishing a new revision.
 
 ### Query limits
 

@@ -4,6 +4,8 @@ import {
   type CollectionConfig,
   type TextFieldSingleValidation,
 } from "payload";
+import { authorField } from "@/fields/publication";
+import { VERSIONS_PER_DOC } from "@/lib/versionRetention";
 import { makeContentAccess } from "@/access/content";
 import { enqueueRevalidation } from "@/hooks/enqueueRevalidation";
 import { extractID } from "@/lib/extractID";
@@ -42,6 +44,7 @@ export const Redirects: CollectionConfig = {
   labels: { singular: "Redirect", plural: "Redirects" },
   admin: { useAsTitle: "from", defaultColumns: ["from", "to", "type"] },
   access: makeContentAccess({ write: ["super-admin", "site-admin"] }),
+  versions: { maxPerDoc: VERSIONS_PER_DOC },
   indexes: [{ fields: ["site", "from"], unique: true }],
   hooks: {
     // Without it, a redirect created during a bulk edit fails the edit on the
@@ -55,6 +58,15 @@ export const Redirects: CollectionConfig = {
     afterError: [uniqueIndexError],
   },
   fields: [
+    {
+      name: "source",
+      type: "select",
+      options: ["manual"],
+      defaultValue: "manual",
+      admin: { readOnly: true },
+      access: { create: () => false, update: () => false },
+    },
+    authorField,
     {
       name: "from",
       type: "text",

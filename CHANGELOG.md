@@ -13,6 +13,8 @@ No version has been released or published yet.
 - Storage settings without `MEDIA_STORAGE_BUCKET` are now refused instead of ignored.
 - `WEBHOOK_TIMEOUT_MS` above 120000 is refused.
 - Empty fields are no longer filled from the other language, and a `fallback-locale` parameter is ignored. A frontend that relied on this must handle empty values.
+- Website tokens now receive Persian text only when Persian is selected for publication and the saved translation has a valid approval. Existing Persian text and history stay in the database. Eligible English results are preserved, including in `locale=all` responses.
+- The content-model migration refuses existing navigation that cannot be published. Correct the records listed by `pnpm ops:preflight` and retry. Follow the [content-model rollback procedure](docs/OPERATIONS.md#rolling-back-the-content-model) before starting an earlier image.
 - All languages of a page, post or project share one slug. **Before upgrading, run the new version's `pnpm ops:preflight`** and settle the slugs it lists, with redirects: see "Legacy slugs" in the README. A document whose languages differ keeps both addresses until one slug is set for every language.
 - A slug is at most 100 characters. A published longer one stays until it is replaced.
 - Restoring a version makes a draft and no longer publishes it. A Local API caller must pass `draft: true`.

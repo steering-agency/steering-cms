@@ -2,7 +2,9 @@
  * Read-only checks made before migrating, and by `pnpm ops:preflight`.
  * `problems` stop a migration. `warnings` are for the operator.
  */
+import { CONTENT_MODEL_MIGRATION } from "@/content/legacyEnglish";
 import { findDuplicates, formatDuplicate, type Query } from "./lib/duplicates";
+import { navigationBackfillProblems } from "./lib/navigationBackfill";
 import { headingInventory } from "./lib/headingInventory";
 import { slugInventory } from "./lib/slugInventory";
 
@@ -108,6 +110,9 @@ export async function preflight(
     warnings.push(...(await headingInventory(query, BODY_TABLES)));
   }
   if (schema?.keyed) warnings.push(...(await checkLiveSlugKeys(query)));
+  if (schema?.keyed && pending.includes(CONTENT_MODEL_MIGRATION)) {
+    problems.push(...(await navigationBackfillProblems(query)));
+  }
 
   return { problems, warnings, pending };
 }

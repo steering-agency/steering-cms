@@ -31,6 +31,7 @@ describe("edit locks", () => {
     counter += 1;
     const page = await payload.create({
       collection: "pages",
+      locale: "en",
       data: {
         title: `Lock ${counter}`,
         slug: `lock-${counter}-${suffix}`,
@@ -78,7 +79,7 @@ describe("edit locks", () => {
     (await locksOn(value)).map((lock) => lock.user.value);
 
   const save = (person: Person, page: number, title = "Saved") =>
-    rest(`/api/pages/${page}?locale=fa`, {
+    rest(`/api/pages/${page}?locale=en`, {
       token: tokens[person],
       method: "PATCH",
       headers: json,
@@ -166,7 +167,7 @@ describe("edit locks", () => {
             name: `Locks ${key}`,
             slug: `locks-${key}-${suffix}`,
             locales: ["fa", "en"],
-            defaultLocale: "fa",
+            defaultLocale: "en",
           },
           overrideAccess: true,
         })
@@ -282,7 +283,7 @@ describe("edit locks", () => {
       const page = await newPage();
       await hold("editorB", page);
       const bulk = await rest(
-        `/api/pages?where[id][equals]=${page}&locale=fa`,
+        `/api/pages?where[id][equals]=${page}&locale=en`,
         {
           token: tokens.a1,
           method: "PATCH",
@@ -405,7 +406,7 @@ describe("edit locks", () => {
       await hold("editorB", free);
       await hold("a1", held);
       const response = await rest(
-        `/api/pages?where[id][in]=${free},${held}&locale=fa`,
+        `/api/pages?where[id][in]=${free},${held}&locale=en`,
         {
           token: tokens.a2,
           method: "PATCH",
@@ -413,12 +414,24 @@ describe("edit locks", () => {
           body: JSON.stringify({ title: "Bulk", _status: "published" }),
         },
       );
+      expect(response.status).toBe(400);
       const body = (await response.json()) as {
-        docs: { id: number }[];
-        errors: { id: number }[];
+        docs?: unknown[];
+        errors: { data: { errors: { id: number }[] } }[];
       };
-      expect(body.docs.map((doc) => doc.id)).toEqual([free]);
-      expect(body.errors.map((error) => error.id)).toEqual([held]);
+      expect(body.docs).toBeUndefined();
+      expect(body.errors[0]!.data.errors.map((error) => error.id)).toEqual([
+        held,
+      ]);
+      expect(
+        (
+          await payload.findByID({
+            collection: "pages",
+            id: free,
+            locale: "en",
+          })
+        ).title,
+      ).not.toBe("Bulk");
     });
   });
 
@@ -472,7 +485,7 @@ describe("edit locks", () => {
         expect(DENIED).toContain((await takeOver(outsider, lock)).status);
         expect(DENIED).toContain((await deleteLock(outsider, lock)).status);
         expect(DENIED).toContain((await save(outsider, page)).status);
-        const where = `/api/pages?where[id][equals]=${page}&locale=fa`;
+        const where = `/api/pages?where[id][equals]=${page}&locale=en`;
         await rest(where, { token: tokens[outsider], method: "DELETE" });
 
         expect(await holdersOf(page)).toEqual([ids.both]);
@@ -487,7 +500,7 @@ describe("edit locks", () => {
       await hold("editorB", b!.page);
       await hold("disabled", free);
       const response = await rest(
-        `/api/pages?where[id][in]=${a!.page},${b!.page},${free}&locale=fa`,
+        `/api/pages?where[id][in]=${a!.page},${b!.page},${free}&locale=en`,
         {
           token: tokens.both,
           method: "PATCH",
@@ -495,14 +508,24 @@ describe("edit locks", () => {
           body: JSON.stringify({ title: "Bulk", _status: "published" }),
         },
       );
+      expect(response.status).toBe(400);
       const body = (await response.json()) as {
-        docs: { id: number }[];
-        errors: { id: number }[];
+        docs?: unknown[];
+        errors: { data: { errors: { id: number }[] } }[];
       };
-      expect(body.docs.map((doc) => doc.id)).toEqual([free]);
-      expect(body.errors.map((error) => error.id).sort()).toEqual(
-        [a!.page, b!.page].sort(),
-      );
+      expect(body.docs).toBeUndefined();
+      expect(
+        body.errors[0]!.data.errors.map((error) => error.id).sort(),
+      ).toEqual([a!.page, b!.page].sort());
+      expect(
+        (
+          await payload.findByID({
+            collection: "pages",
+            id: free,
+            locale: "en",
+          })
+        ).title,
+      ).not.toBe("Bulk");
       expect(await holdersOf(a!.page)).toEqual([ids.a1]);
       expect(await holdersOf(b!.page)).toEqual([ids.editorB]);
     });
@@ -537,7 +560,7 @@ describe("edit locks", () => {
       for (const person of ["editorB", "adminB"] as const) {
         expect(DENIED, person).toContain((await save(person, page)).status);
       }
-      const byToken = await rest(`/api/pages/${page}?locale=fa`, {
+      const byToken = await rest(`/api/pages/${page}?locale=en`, {
         apiKey,
         method: "PATCH",
         headers: json,
@@ -550,7 +573,7 @@ describe("edit locks", () => {
 
       const invalid = await newPage();
       await hold("editorB", invalid);
-      const rejected = await rest(`/api/pages/${invalid}?locale=fa`, {
+      const rejected = await rest(`/api/pages/${invalid}?locale=en`, {
         token: tokens.a1,
         method: "PATCH",
         headers: json,
@@ -566,7 +589,7 @@ describe("edit locks", () => {
     it("cannot be used by an outsider to remove a real lock", async () => {
       const page = await newPage();
       await hold("a1", page);
-      const where = `/api/pages?where[id][equals]=${page}&locale=fa`;
+      const where = `/api/pages?where[id][equals]=${page}&locale=en`;
       for (const person of ["editorB", "adminB"] as const) {
         await rest(where, {
           token: tokens[person],
@@ -605,30 +628,28 @@ describe("edit locks", () => {
     });
 
     it("keeps the language fallback the caller asked for", async () => {
-      counter += 1;
-      const page = (
-        await payload.create({
-          collection: "pages",
-          locale: "fa",
-          data: {
-            title: "عنوان",
-            slug: `lock-${counter}-${suffix}`,
-            site: siteA,
-            seo: { metaTitle: "فقط فارسی" },
-            _status: "published",
-          },
-          overrideAccess: true,
-        })
-      ).id;
-      // Save Draft in the admin panel sends `fallback-locale=null`. A filled-in
-      // response would put the Persian text into the English form.
-      const response = await rest(
-        `/api/pages/${page}?locale=en&fallback-locale=null&depth=0`,
+      const page = await newPage();
+      const translation = await rest(
+        `/api/pages/${page}?locale=fa&draft=true`,
         {
           token: tokens.a1,
           method: "PATCH",
           headers: json,
-          body: JSON.stringify({ title: "English", _status: "published" }),
+          body: JSON.stringify({
+            title: "عنوان",
+            seo: { metaTitle: "فقط فارسی" },
+            _status: "draft",
+          }),
+        },
+      );
+      expect(translation.status).toBe(200);
+      const response = await rest(
+        `/api/pages/${page}?locale=en&draft=true&fallback-locale=null&depth=0`,
+        {
+          token: tokens.a1,
+          method: "PATCH",
+          headers: json,
+          body: JSON.stringify({ title: "English", _status: "draft" }),
         },
       );
       expect(response.status).toBe(200);

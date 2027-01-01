@@ -18,7 +18,7 @@ describe("media access", () => {
         name: "Media A",
         slug: `media-a-${suffix}`,
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
       },
       overrideAccess: true,
     });
@@ -28,7 +28,7 @@ describe("media access", () => {
         name: "Media B",
         slug: `media-b-${suffix}`,
         locales: ["fa", "en"],
-        defaultLocale: "fa",
+        defaultLocale: "en",
       },
       overrideAccess: true,
     });
@@ -46,6 +46,7 @@ describe("media access", () => {
 
     const createdA = await payload.create({
       collection: "media",
+      locale: "en",
       data: { alt: "pixel", site: siteA.id },
       file: {
         data: png,
@@ -61,6 +62,7 @@ describe("media access", () => {
     mediaB = (
       await payload.create({
         collection: "media",
+        locale: "en",
         data: { alt: "pixel-b", site: siteB.id },
         file: {
           data: png,

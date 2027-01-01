@@ -10,7 +10,14 @@ import { getTestPayload, rest } from "./helpers";
 
 type Content = (typeof SITE_CONTENT)[number];
 
-const DRAFTS: readonly string[] = ["pages", "posts", "projects"];
+const DRAFTS: readonly string[] = [
+  "pages",
+  "posts",
+  "projects",
+  "site-settings",
+  "navigation",
+  "footer",
+];
 
 describe("the site of a record", () => {
   let payload: Payload;
@@ -21,8 +28,8 @@ describe("the site of a record", () => {
 
   beforeAll(async () => {
     payload = await getTestPayload();
-    from = await createSite(payload, "fixed-from");
-    to = await createSite(payload, "fixed-to");
+    from = await createSite(payload, "fixed-from", "en");
+    to = await createSite(payload, "fixed-to", "en");
     for (const role of ["super-admin", "site-admin", "site-editor"] as const) {
       tokens[role] = (
         await createUser(payload, `fixed-${role}`, role, [from, to])
@@ -38,13 +45,14 @@ describe("the site of a record", () => {
       collection === "site-settings" ||
       collection === "navigation" ||
       collection === "footer"
-        ? await createSite(payload, value)
+        ? await createSite(payload, value, "en")
         : from;
     const data = {
       pages: { title: value, slug: value },
       posts: { title: value, slug: value },
       projects: { title: value, slug: value, summary: "s" },
       media: { alt: "pixel" },
+      categories: { name: value, slug: value, kind: "post" },
       redirects: { from: `/${value}`, to: "/x", type: "301" },
       "site-settings": {},
       navigation: {},
@@ -52,6 +60,7 @@ describe("the site of a record", () => {
     }[collection];
     const record = await payload.create({
       collection,
+      locale: "en",
       data: { ...data, site } as never,
       draft: false,
       ...(collection === "media" && {
@@ -120,7 +129,7 @@ describe("the site of a record", () => {
       // Sending the same site back is not a change.
       const same = await send(
         "PATCH",
-        `/api/${collection}/${id}`,
+        `/api/${collection}/${id}${DRAFTS.includes(collection) ? "?draft=true" : ""}`,
         { token: tokens["super-admin"] },
         { site: before[0] },
       );
@@ -144,6 +153,7 @@ describe("the site of a record", () => {
       const value = `fixed-read-${counter}-${Date.now()}`;
       const page = await payload.create({
         collection: "pages",
+        locale: "en",
         data: { title: value, slug: value, site, _status: "published" },
       });
       return page.id;

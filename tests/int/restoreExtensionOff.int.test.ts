@@ -6,6 +6,7 @@ import {
   createSite,
   createUser,
   liveRows,
+  publishedFields,
   send,
   versionsOf,
 } from "./fixtures";
@@ -34,14 +35,17 @@ describe("restore with the module switched off", () => {
   });
 
   it("is refused, while the running server with it restores a draft", async () => {
-    const site = await createSite(payload, "switched-off");
+    const site = await createSite(payload, "switched-off", "en");
     const { token } = await createUser(payload, "off", "super-admin");
     // The server has the module on.
     const created = await send(
       "POST",
-      "/api/projects",
+      "/api/projects?locale=en",
       { token },
-      contentData(`off-${Date.now()}`, site, { _status: "published" }),
+      contentData(`off-${Date.now()}`, site, {
+        ...(await publishedFields(payload, "projects", site)),
+        _status: "published",
+      }),
     );
     expect(created.status, created.message).toBe(201);
     const id = created.doc!.id;

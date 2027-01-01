@@ -143,7 +143,8 @@ describe("unique slugs migration", () => {
   beforeAll(async () => {
     current = createProject();
     const before = createProject({
-      remove: (file) => file.includes(MIGRATION),
+      remove: (file) =>
+        file.includes(MIGRATION) || file.includes("content_model"),
     });
     const database = createDatabase();
     const result = await migrate(before, database.url).done;
@@ -185,8 +186,12 @@ describe("unique slugs migration", () => {
       url,
       `SELECT json_agg(t ORDER BY t.id) FROM
          (SELECT id, _parent_id, _locale, slug, title FROM pages_localized) t;
-       SELECT json_agg(p ORDER BY p.id) FROM pages p;
-       SELECT json_agg(r ORDER BY r.id) FROM redirects r`,
+       SELECT json_agg(p ORDER BY p.id) FROM
+         (SELECT id, site_id, seo_og_image_id, seo_no_index, published_at,
+                 updated_at, created_at, _status FROM pages) p;
+       SELECT json_agg(r ORDER BY r.id) FROM
+         (SELECT id, site_id, "from", "to", type, locale, updated_at, created_at
+            FROM redirects) r`,
     );
 
   const refusedByDatabase = (url: string, statement: string) =>

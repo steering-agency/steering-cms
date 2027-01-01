@@ -50,7 +50,7 @@ describe("tenant isolation", () => {
             name: `Iso ${key}`,
             slug: `iso-${key}-${suffix}`,
             locales: ["fa", "en"],
-            defaultLocale: "fa",
+            defaultLocale: "en",
           },
           overrideAccess: true,
         })
@@ -75,6 +75,7 @@ describe("tenant isolation", () => {
       (
         await payload.create({
           collection: "pages",
+          locale: "en",
           data: {
             title: `Iso ${key}`,
             slug: `iso-page-${key}-${suffix}`,
@@ -101,6 +102,7 @@ describe("tenant isolation", () => {
     b.media = (
       await payload.create({
         collection: "media",
+        locale: "en",
         data: { alt: "iso", site: siteB },
         file: {
           data: png,
@@ -128,7 +130,17 @@ describe("tenant isolation", () => {
     b.navigation = (
       await payload.create({
         collection: "navigation",
-        data: { site: siteB },
+        locale: "en",
+        data: {
+          site: siteB,
+          items: [
+            {
+              label: "Contact",
+              type: "external",
+              url: "https://example.test/",
+            },
+          ],
+        },
         overrideAccess: true,
       })
     ).id;

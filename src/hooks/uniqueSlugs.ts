@@ -22,7 +22,7 @@ import { planSlugs } from "@/fields/slug";
 import { LOCALE_CODES, defaultLocaleOf, type LocaleCode } from "@/lib/locales";
 import { claimInBulkEdit, isBulkEdit, rejectWritten } from "./uniqueErrors";
 
-export type SlugCollection = "pages" | "posts" | "projects";
+export type SlugCollection = "pages" | "posts" | "projects" | "categories";
 
 /** Collections whose saves wait for each other, one site at a time. */
 type LockScope = SlugCollection | "redirects";
@@ -70,13 +70,14 @@ export async function slugTaken(
   claim: Claim,
   ownID?: number | string,
 ): Promise<boolean> {
-  for (const draft of [false, true]) {
+  for (const draft of collection === "categories" ? [false] : [false, true]) {
     const and: Where[] = [
       { slug: { equals: claim.slug } },
       { site: { equals: claim.site } },
     ];
     // An unpublished main row keeps the slug it was created with.
-    if (!draft) and.push({ _status: { equals: "published" } });
+    if (!draft && collection !== "categories")
+      and.push({ _status: { equals: "published" } });
     if (ownID !== undefined && ownID !== null) {
       and.push({ id: { not_equals: ownID } });
     }
@@ -122,7 +123,9 @@ export async function publishedSlugs(
   id: number | string,
 ): Promise<AllLocales["slug"]> {
   const row = await readAllLocales(req, collection, id, false);
-  return row?._status === "published" ? row.slug : undefined;
+  return collection === "categories" || row?._status === "published"
+    ? row?.slug
+    : undefined;
 }
 
 function claimsOf(site: number | null, slugs: AllLocales["slug"]): Claim[] {

@@ -29,10 +29,11 @@ beforeAll(async () => {
   const created = await request(base, auth, "POST", "/api/sites", {
     name: "alpha",
     slug: "alpha",
+    defaultLocale: "en",
   });
   site = ((await created.json()) as { doc: { id: number } }).doc.id;
   for (const slug of ["one", "two", "three"]) {
-    const page = await request(base, auth, "POST", "/api/pages?locale=fa", {
+    const page = await request(base, auth, "POST", "/api/pages?locale=en", {
       site,
       title: slug,
       slug,
@@ -113,7 +114,7 @@ async function interrupted(
 }
 
 const update = (title: string) => () =>
-  request(base, auth, "PATCH", `/api/pages/${pages[0]}?locale=fa`, {
+  request(base, auth, "PATCH", `/api/pages/${pages[0]}?locale=en`, {
     title,
     _status: "published",
   });
@@ -137,7 +138,7 @@ describe("a connection dropped mid-save", () => {
       "LOCK TABLE _pages_v IN EXCLUSIVE MODE",
       "pages",
       () =>
-        request(base, auth, "POST", "/api/pages?locale=fa", {
+        request(base, auth, "POST", "/api/pages?locale=en", {
           site,
           title: "four",
           slug: "four",
@@ -174,7 +175,7 @@ describe("a connection dropped mid-save", () => {
             base,
             auth,
             "PATCH",
-            `/api/pages?where[id][in]=${pages.join(",")}&locale=fa`,
+            `/api/pages?where[id][in]=${pages.join(",")}&locale=en`,
             { title: "interrupted", _status: "published" },
           ),
       );
@@ -197,7 +198,7 @@ describe("a connection dropped mid-save", () => {
     expect(
       psql(
         url,
-        `SELECT title FROM pages_localized WHERE _parent_id = ${pages[0]} AND _locale = 'fa'`,
+        `SELECT title FROM pages_localized WHERE _parent_id = ${pages[0]} AND _locale = 'en'`,
       ),
     ).toBe("after");
   });
